@@ -15,6 +15,10 @@
 #include <QTextStream>
 #include <QVBoxLayout>
 
+/**
+ * @brief 构造函数，初始化历史详情对话框的界面布局和信号连接
+ * @param parent 父窗口指针
+ */
 HistoryDetailDialog::HistoryDetailDialog(QWidget *parent)
     : QDialog(parent)
     , m_titleLabel(new QLabel(this))
@@ -45,18 +49,32 @@ HistoryDetailDialog::HistoryDetailDialog(QWidget *parent)
     layout->addLayout(buttonLayout);
 }
 
+/**
+ * @brief 设置对话框显示的标题和详情文本内容
+ * @param title 对话框标题文本
+ * @param detailText 详情正文文本，支持多行
+ */
 void HistoryDetailDialog::setEntryContent(const QString &title, const QString &detailText)
 {
     m_titleLabel->setText(title);
     m_detailEdit->setPlainText(detailText);
 }
 
+/**
+ * @brief 将标题和详情文本复制到系统剪贴板
+ */
 void HistoryDetailDialog::copyAllText()
 {
     QApplication::clipboard()->setText(QStringLiteral("%1\n\n%2")
                                            .arg(m_titleLabel->text(), m_detailEdit->toPlainText()));
 }
 
+/**
+ * @brief 将标题和详情文本导出为 UTF-8 编码的文本文件
+ *
+ * 弹出文件保存对话框让用户选择路径，默认保存到用户文档目录，
+ * 文件名包含时间戳。导出完成后显示成功提示，失败时显示错误信息。
+ */
 void HistoryDetailDialog::exportText()
 {
     const QString defaultDirectory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);

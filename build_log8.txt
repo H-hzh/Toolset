@@ -1,0 +1,10 @@
+适用于 .NET Framework MSBuild 版本 17.14.40+3e7442088
+
+  Automatic MOC for target Toolset
+  curveextractor.cpp
+D:\code\tset\Toolset\src\core\curveextractor.cpp(1784,34): warning C4129: “-：: 不可识别的字符转义序列 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+D:\code\tset\Toolset\src\core\curveextractor.cpp(2026,34): warning C4129: “-：: 不可识别的字符转义序列 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+  videocurveworker.cpp
+  main.cpp
+  正在生成代码...
+  Toolset.vcxproj -> D:\code\tset\Toolset\build\bin\Debug\Toolset.exe

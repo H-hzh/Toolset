@@ -5,6 +5,18 @@
 
 #include "../common/pathutils.h"
 
+/**
+ * @brief 构建复制计划
+ *
+ * 验证用户输入的源路径和目标路径，对路径去重，区分文件/目录类型，最终构建出可执行的 CopyPlan。
+ *
+ * @param rawSources  用户输入的原始源路径列表
+ * @param rawTargets  用户输入的原始目标路径列表
+ * @param plan        输出参数，用于接收构建好的复制计划
+ * @param errorMessage 输出参数，若构建失败则写入错误描述（可为 nullptr）
+ * @return true  构建成功
+ * @return false 构建失败（输入无效或路径不存在等）
+ */
 bool CopyService::buildPlan(const QStringList &rawSources,
                             const QStringList &rawTargets,
                             CopyPlan *plan,
@@ -34,6 +46,7 @@ bool CopyService::buildPlan(const QStringList &rawSources,
         return false;
     }
 
+    // 源路径验证：逐条检查路径是否存在，去重，并记录是文件还是目录
     QSet<QString> uniqueSources;
     for (const QString &rawSource : rawSources) {
         const QString normalizedSource = PathUtils::normalizePath(rawSource);
@@ -59,6 +72,7 @@ bool CopyService::buildPlan(const QStringList &rawSources,
         plan->sources.append(entry);
     }
 
+    // 目标路径验证：目标必须是目录或不存在（不能是文件），并对路径去重
     QSet<QString> uniqueTargets;
     for (const QString &rawTarget : rawTargets) {
         const QString normalizedTarget = PathUtils::normalizePath(rawTarget);

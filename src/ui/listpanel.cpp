@@ -20,11 +20,23 @@
 
 namespace {
 
+/**
+ * @brief 生成用于 QSettings 存储最近目录的键名
+ * @param settingsKey 设置项的标识键
+ * @return 格式化后的完整设置键路径
+ */
 QString settingsPathKey(const QString &settingsKey)
 {
     return QStringLiteral("listPanel/%1/recentDirectory").arg(settingsKey);
 }
 
+/**
+ * @brief 弹出文件选择对话框，允许用户选择多个已有文件
+ * @param parent 父窗口指针
+ * @param title 对话框标题
+ * @param initialDirectory 初始打开目录
+ * @return 用户选择的文件路径列表，取消时返回空列表
+ */
 QStringList selectFiles(QWidget *parent, const QString &title, const QString &initialDirectory)
 {
     QFileDialog dialog(parent, title, initialDirectory);
@@ -37,6 +49,13 @@ QStringList selectFiles(QWidget *parent, const QString &title, const QString &in
     return dialog.selectedFiles();
 }
 
+/**
+ * @brief 弹出目录选择对话框，允许用户多选目录
+ * @param parent 父窗口指针
+ * @param title 对话框标题
+ * @param initialDirectory 初始打开目录
+ * @return 用户选择的目录路径列表（已去重），取消时返回空列表
+ */
 QStringList selectDirectories(QWidget *parent, const QString &title, const QString &initialDirectory)
 {
     QFileDialog dialog(parent, title, initialDirectory);
@@ -67,6 +86,13 @@ QStringList selectDirectories(QWidget *parent, const QString &title, const QStri
 
 } // namespace
 
+/**
+ * @brief 构造函数，初始化列表面板的 UI 布局和信号连接
+ * @param title 面板标题文本
+ * @param settingsKey 用于持久化最近目录的设置键
+ * @param allowFiles 是否允许添加文件（true 表示源面板，false 表示目标面板仅允许目录）
+ * @param parent 父窗口指针
+ */
 ListPanel::ListPanel(const QString &title,
                      const QString &settingsKey,
                      bool allowFiles,
@@ -111,6 +137,10 @@ ListPanel::ListPanel(const QString &title,
     rootLayout->addLayout(buttonLayout);
 }
 
+/**
+ * @brief 获取当前列表中所有路径
+ * @return 路径字符串列表
+ */
 QStringList ListPanel::paths() const
 {
     QStringList result;
@@ -120,12 +150,22 @@ QStringList ListPanel::paths() const
     return result;
 }
 
+/**
+ * @brief 清空当前列表并设置新的路径列表
+ * @param paths 要设置的路径列表
+ */
 void ListPanel::setPaths(const QStringList &paths)
 {
     m_listWidget->clear();
     addPaths(paths);
 }
 
+/**
+ * @brief 事件过滤器，处理拖放操作
+ * @param watched 被监视的对象
+ * @param event 事件对象
+ * @return 如果事件被处理则返回 true，否则交给基类处理
+ */
 bool ListPanel::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == this || watched == m_listWidget || watched == m_listWidget->viewport()) {
@@ -160,6 +200,9 @@ bool ListPanel::eventFilter(QObject *watched, QEvent *event)
     return QWidget::eventFilter(watched, event);
 }
 
+/**
+ * @brief 弹出文件选择对话框，将用户选择的文件添加到列表
+ */
 void ListPanel::addFiles()
 {
     const QStringList selectedFiles = selectFiles(this,
@@ -173,6 +216,9 @@ void ListPanel::addFiles()
     rememberRecentPath(selectedFiles.first());
 }
 
+/**
+ * @brief 弹出目录选择对话框，将用户选择的目录添加到列表
+ */
 void ListPanel::addDirectory()
 {
     const QStringList directoryPaths = selectDirectories(
@@ -188,6 +234,9 @@ void ListPanel::addDirectory()
     rememberRecentPath(directoryPaths.first());
 }
 
+/**
+ * @brief 移除列表中当前选中的项，并发出路径变更信号
+ */
 void ListPanel::removeSelected()
 {
     if (m_listWidget->selectedItems().isEmpty()) {
@@ -198,6 +247,9 @@ void ListPanel::removeSelected()
     emit pathsChanged();
 }
 
+/**
+ * @brief 清空列表中的所有项，并发出路径变更信号
+ */
 void ListPanel::clearAll()
 {
     if (m_listWidget->count() == 0) {
@@ -208,6 +260,10 @@ void ListPanel::clearAll()
     emit pathsChanged();
 }
 
+/**
+ * @brief 批量添加路径到列表，自动去重，若有新增则发出路径变更信号
+ * @param paths 要添加的路径列表
+ */
 void ListPanel::addPaths(const QStringList &paths)
 {
     bool changed = false;
@@ -220,6 +276,11 @@ void ListPanel::addPaths(const QStringList &paths)
     }
 }
 
+/**
+ * @brief 添加单个路径到列表，如果路径已存在则跳过
+ * @param path 要添加的路径
+ * @return 成功添加返回 true，路径已存在返回 false
+ */
 bool ListPanel::addUniquePath(const QString &path)
 {
     const QString normalizedPath = PathUtils::normalizePath(path);
@@ -234,6 +295,11 @@ bool ListPanel::addUniquePath(const QString &path)
     return true;
 }
 
+/**
+ * @brief 判断给定的文件信息是否可被接受（存在且符合文件/目录类型要求）
+ * @param fileInfo 文件信息对象
+ * @return 可接受返回 true，否则返回 false
+ */
 bool ListPanel::isAcceptedPath(const QFileInfo &fileInfo) const
 {
     if (!fileInfo.exists()) {
@@ -247,6 +313,11 @@ bool ListPanel::isAcceptedPath(const QFileInfo &fileInfo) const
     return fileInfo.isDir();
 }
 
+/**
+ * @brief 从 MIME 数据中提取可接受的本地文件/目录路径（已去重）
+ * @param mimeData 拖放操作携带的 MIME 数据
+ * @return 可接受的路径列表
+ */
 QStringList ListPanel::extractAcceptedPaths(const QMimeData *mimeData) const
 {
     if (mimeData == nullptr || !mimeData->hasUrls()) {
@@ -269,6 +340,10 @@ QStringList ListPanel::extractAcceptedPaths(const QMimeData *mimeData) const
     return acceptedPaths;
 }
 
+/**
+ * @brief 从 QSettings 中读取最近使用的目录路径
+ * @return 最近目录路径，未记录时返回空字符串
+ */
 QString ListPanel::recentDirectory() const
 {
     QSettings settings;
@@ -276,6 +351,10 @@ QString ListPanel::recentDirectory() const
     return value;
 }
 
+/**
+ * @brief 将指定路径的父目录保存到 QSettings 中作为最近使用目录
+ * @param path 文件或目录路径
+ */
 void ListPanel::rememberRecentPath(const QString &path)
 {
     const QFileInfo fileInfo(path);

@@ -23,12 +23,24 @@
 
 #include "../core/copyservice.h"
 #include "../core/copyworker.h"
+#include "curveanalysispage.h"
 #include "historydetaildialog.h"
 #include "listpanel.h"
 #include "progressdialog.h"
 
 namespace {
 
+/**
+ * @brief 将任务历史条目序列化为 JSON 字符串
+ * @param timestamp  任务执行时间戳
+ * @param summary    任务执行摘要
+ * @param failures   失败信息列表
+ * @param log        执行日志文本
+ * @param sourcePaths  源路径列表
+ * @param targetPaths  目标路径列表
+ * @param conflictStrategy  冲突策略索引
+ * @return 序列化后的紧凑 JSON 字符串
+ */
 QString serializeHistoryEntry(const QString &timestamp,
                              const QString &summary,
                              const QStringList &failures,
@@ -64,6 +76,11 @@ QString serializeHistoryEntry(const QString &timestamp,
     return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
 }
 
+/**
+ * @brief 将 JSON 字符串反序列化为历史条目对象
+ * @param serialized  序列化的 JSON 字符串
+ * @return 解析后的 QJsonObject；若格式无效则返回包含原始文本的兼容对象
+ */
 QJsonObject deserializeHistoryEntry(const QString &serialized)
 {
     const QJsonDocument document = QJsonDocument::fromJson(serialized.toUtf8());
@@ -79,6 +96,11 @@ QJsonObject deserializeHistoryEntry(const QString &serialized)
     return document.object();
 }
 
+/**
+ * @brief 生成历史条目在列表中显示的标题文本
+ * @param entry  历史条目 JSON 对象
+ * @return 格式为 "[时间戳] 摘要" 的显示标题
+ */
 QString historyItemTitle(const QJsonObject &entry)
 {
     const QString timestamp = entry.value(QStringLiteral("timestamp")).toString();
@@ -92,6 +114,11 @@ QString historyItemTitle(const QJsonObject &entry)
     return QStringLiteral("[%1] %2").arg(timestamp, displaySummary);
 }
 
+/**
+ * @brief 生成历史条目详情对话框的完整文本内容
+ * @param entry  历史条目 JSON 对象
+ * @return 包含摘要、失败明细、日志、路径和冲突策略的多段文本
+ */
 QString historyDetailText(const QJsonObject &entry)
 {
     QStringList sections;
@@ -145,6 +172,10 @@ QString historyDetailText(const QJsonObject &entry)
 
 } // namespace
 
+/**
+ * @brief MainWindow 构造函数，初始化界面并恢复上次保存的状态
+ * @param parent  父窗口指针
+ */
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_navigationList(nullptr)
@@ -162,11 +193,15 @@ MainWindow::MainWindow(QWidget *parent)
     , m_activeWorker(nullptr)
     , m_progressDialog(nullptr)
     , m_historyDetailDialog(nullptr)
+    , m_curveAnalysisPage(nullptr)
 {
     setupUi();
     restoreUiState();
 }
 
+/**
+ * @brief MainWindow 析构函数，确保后台线程安全退出
+ */
 MainWindow::~MainWindow()
 {
     if (m_activeThread != nullptr) {
@@ -175,12 +210,19 @@ MainWindow::~MainWindow()
     }
 }
 
+/**
+ * @brief 窗口关闭事件处理，关闭前保存界面状态
+ * @param event  关闭事件对象
+ */
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     saveUiState();
     QMainWindow::closeEvent(event);
 }
 
+/**
+ * @brief 启动文件复制任务，构建计划并在后台线程中执行
+ */
 void MainWindow::startCopy()
 {
     if (m_activeThread != nullptr) {
@@ -242,12 +284,22 @@ void MainWindow::startCopy()
     m_activeThread->start();
 }
 
+/**
+ * @brief 处理复制进度更新，刷新状态栏显示
+ * @param completedTasks  已完成任务数
+ * @param totalTasks      总任务数
+ * @param message         当前进度描述信息
+ */
 void MainWindow::onCopyProgress(int completedTasks, int totalTasks, const QString &message)
 {
     m_statusLabel->setText(QStringLiteral("状态：复制中 %1/%2").arg(completedTasks).arg(totalTasks));
     m_summaryLabel->setText(message);
 }
 
+/**
+ * @brief 复制任务完成后的处理，更新界面状态并记录历史
+ * @param summary  本次复制的执行摘要
+ */
 void MainWindow::handleCopyFinished(const CopySummary &summary)
 {
     m_startButton->setEnabled(true);
@@ -265,6 +317,10 @@ void MainWindow::handleCopyFinished(const CopySummary &summary)
     QMessageBox::information(this, QStringLiteral("复制完成"), message);
 }
 
+/**
+ * @brief 切换工具页面到指定索引
+ * @param index  目标页面索引
+ */
 void MainWindow::switchToolPage(int index)
 {
     if (index < 0 || index >= m_toolStack->count()) {
@@ -274,6 +330,9 @@ void MainWindow::switchToolPage(int index)
     m_toolStack->setCurrentIndex(index);
 }
 
+/**
+ * @brief 显示当前选中历史条目的详情对话框
+ */
 void MainWindow::showSelectedHistoryEntry()
 {
     if (m_historyList == nullptr || m_historyList->currentItem() == nullptr) {
@@ -296,6 +355,9 @@ void MainWindow::showSelectedHistoryEntry()
     m_historyDetailDialog->activateWindow();
 }
 
+/**
+ * @brief 清空任务历史记录，操作前会弹出确认对话框
+ */
 void MainWindow::clearHistory()
 {
     if (m_taskHistory.isEmpty()) {
@@ -315,6 +377,9 @@ void MainWindow::clearHistory()
     saveUiState();
 }
 
+/**
+ * @brief 将选中历史条目的配置（源路径、目标路径、冲突策略）应用到当前界面
+ */
 void MainWindow::applySelectedHistoryConfig()
 {
     if (m_historyList == nullptr || m_historyList->currentItem() == nullptr) {
@@ -351,6 +416,10 @@ void MainWindow::applySelectedHistoryConfig()
     saveUiState();
 }
 
+/**
+ * @brief 响应后台工作线程的暂停/恢复状态变化，更新状态栏
+ * @param paused  true 表示已暂停，false 表示已恢复
+ */
 void MainWindow::onWorkerPausedStateChanged(bool paused)
 {
     if (paused) {
@@ -363,6 +432,11 @@ void MainWindow::onWorkerPausedStateChanged(bool paused)
     }
 }
 
+/**
+ * @brief 创建文件分发工具页面，包含源/目标面板、冲突策略、操作按钮和历史列表
+ * @param parent  父窗口指针
+ * @return 构建好的文件分发页面 QWidget 指针
+ */
 QWidget *MainWindow::createDispatcherPage(QWidget *parent)
 {
     auto *page = new QWidget(parent);
@@ -399,8 +473,6 @@ QWidget *MainWindow::createDispatcherPage(QWidget *parent)
     m_conflictStrategyBox->addItem(QStringLiteral("覆盖"), static_cast<int>(ConflictStrategy::Overwrite));
     m_conflictStrategyBox->addItem(QStringLiteral("跳过"), static_cast<int>(ConflictStrategy::Skip));
     m_conflictStrategyBox->addItem(QStringLiteral("重命名"), static_cast<int>(ConflictStrategy::Rename));
-
-    m_applyHistoryButton = new QPushButton(QStringLiteral("应用配置"), page);
 
     connect(m_startButton, &QPushButton::clicked, this, &MainWindow::startCopy);
     connect(m_viewHistoryButton, &QPushButton::clicked, this, &MainWindow::showSelectedHistoryEntry);
@@ -458,6 +530,22 @@ QWidget *MainWindow::createDispatcherPage(QWidget *parent)
     return page;
 }
 
+/**
+ * @brief 创建视频曲线分析工具页面
+ * @param parent  父窗口指针
+ * @return 构建好的曲线分析页面 QWidget 指针
+ */
+QWidget *MainWindow::createCurveAnalysisPage(QWidget *parent)
+{
+    m_curveAnalysisPage = new CurveAnalysisPage(parent);
+    return m_curveAnalysisPage;
+}
+
+/**
+ * @brief 创建占位工具页面，预留后续功能模块扩展
+ * @param parent  父窗口指针
+ * @return 构建好的占位页面 QWidget 指针
+ */
 QWidget *MainWindow::createPlaceholderPage(QWidget *parent) const
 {
     auto *page = new QWidget(parent);
@@ -481,11 +569,19 @@ QWidget *MainWindow::createPlaceholderPage(QWidget *parent) const
     return page;
 }
 
+/**
+ * @brief 获取当前界面选择的冲突策略
+ * @return 当前选中的 ConflictStrategy 枚举值
+ */
 ConflictStrategy MainWindow::currentConflictStrategy() const
 {
     return static_cast<ConflictStrategy>(m_conflictStrategyBox->currentData().toInt());
 }
 
+/**
+ * @brief 将本次复制任务的结果追加到历史记录列表（最多保留 10 条）
+ * @param summary  本次复制的执行摘要
+ */
 void MainWindow::appendHistoryEntry(const CopySummary &summary)
 {
     const QString entry = serializeHistoryEntry(
@@ -505,6 +601,9 @@ void MainWindow::appendHistoryEntry(const CopySummary &summary)
     refreshHistoryList();
 }
 
+/**
+ * @brief 刷新历史列表控件，同步显示当前内存中的任务历史
+ */
 void MainWindow::refreshHistoryList()
 {
     if (m_historyList == nullptr) {
@@ -527,6 +626,9 @@ void MainWindow::refreshHistoryList()
     }
 }
 
+/**
+ * @brief 从 QSettings 恢复窗口几何信息、路径配置、冲突策略和任务历史
+ */
 void MainWindow::restoreUiState()
 {
     QSettings settings;
@@ -555,6 +657,9 @@ void MainWindow::restoreUiState()
     m_restoringState = false;
 }
 
+/**
+ * @brief 将当前窗口几何信息、路径配置、冲突策略和任务历史持久化到 QSettings
+ */
 void MainWindow::saveUiState() const
 {
     if (m_restoringState) {
@@ -570,6 +675,9 @@ void MainWindow::saveUiState() const
     settings.setValue(QStringLiteral("dispatcher/taskHistory"), m_taskHistory);
 }
 
+/**
+ * @brief 构建主窗口的整体界面布局，包括导航栏和工具页面栈
+ */
 void MainWindow::setupUi()
 {
     setWindowTitle(QStringLiteral("Toolset - 文件分发工具"));
@@ -592,6 +700,7 @@ void MainWindow::setupUi()
     navigationHint->setStyleSheet(QStringLiteral("color: #666666;"));
     m_navigationList->setSelectionMode(QAbstractItemView::SingleSelection);
     m_navigationList->addItem(QStringLiteral("文件分发"));
+    m_navigationList->addItem(QStringLiteral("视频曲线分析"));
     m_navigationList->addItem(QStringLiteral("更多工具（预留）"));
 
     navigationLayout->addWidget(navigationTitle);
@@ -599,6 +708,7 @@ void MainWindow::setupUi()
     navigationLayout->addWidget(m_navigationList, 1);
 
     m_toolStack->addWidget(createDispatcherPage(centralWidget));
+    m_toolStack->addWidget(createCurveAnalysisPage(centralWidget));
     m_toolStack->addWidget(createPlaceholderPage(centralWidget));
 
     connect(m_navigationList, &QListWidget::currentRowChanged, this, &MainWindow::switchToolPage);
@@ -613,6 +723,11 @@ void MainWindow::setupUi()
     setCentralWidget(centralWidget);
 }
 
+/**
+ * @brief 将复制摘要转换为可读的中文文本描述
+ * @param summary  复制执行摘要
+ * @return 包含任务数、成功/失败/跳过统计及首个错误信息的文本
+ */
 QString MainWindow::summaryText(const CopySummary &summary) const
 {
     const QString prefix = summary.cancelled ? QStringLiteral("最近一次执行：任务已取消")

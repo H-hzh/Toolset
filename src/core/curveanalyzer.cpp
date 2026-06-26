@@ -1,0 +1,458 @@
+#include "curveanalyzer.h"
+
+#include <QtMath>
+#include <algorithm>
+#include <numeric>
+
+/**
+ * @brief 计算曲线数据的基本统计量
+ *
+ * 包括均值、标准差、最小值、最大值和波动幅度。
+ *
+ * @param points  曲线数据点列表
+ * @return 包含各项统计数据的 CurveStatistics 结构体
+ */
+CurveStatistics CurveAnalyzer::computeStatistics(const QList<CurvePoint> &points)
+{
+    CurveStatistics stats;
+    if (points.isEmpty()) {
+        return stats;
+    }
+
+    stats.dataPointCount = points.size();
+
+    double sum = 0;
+    double minVal = points.first().yValue;
+    double maxVal = points.first().yValue;
+
+    for (const CurvePoint &pt : points) {
+        sum += pt.yValue;
+        if (pt.yValue < minVal) minVal = pt.yValue;
+        if (pt.yValue > maxVal) maxVal = pt.yValue;
+    }
+
+    stats.minValue = minVal;
+    stats.maxValue = maxVal;
+    stats.meanValue = sum / stats.dataPointCount;
+    stats.fluctuationRange = maxVal - minVal;
+
+    double sumSqDiff = 0;
+    for (const CurvePoint &pt : points) {
+        double diff = pt.yValue - stats.meanValue;
+        sumSqDiff += diff * diff;
+    }
+    stats.stdDeviation = qSqrt(sumSqDiff / stats.dataPointCount);
+
+    return stats;
+}
+
+/**
+ * @brief 分析曲线的整体趋势
+ *
+ * 流程：SG 平滑 → 线性回归拟合 → 一阶导数拐点检测。
+ *
+ * @param points           曲线数据点列表
+ * @param smoothingWindow  平滑窗口大小（会被调整为不小于 5 的奇数）
+ * @return 包含斜率、R²、整体方向和拐点索引的 TrendResult
+ */
+TrendResult CurveAnalyzer::analyzeTrend(const QList<CurvePoint> &points, int smoothingWindow)
+{
+    TrendResult result;
+    if (points.size() < 3) {
+        return result;
+    }
+
+    QVector<double> xValues(points.size());
+    QVector<double> yValues(points.size());
+    for (int i = 0; i < points.size(); ++i) {
+        xValues[i] = points.at(i).xValue;
+        yValues[i] = points.at(i).yValue;
+    }
+
+    // Use Savitzky-Golay smoothing for better accuracy
+    QVector<double> smoothed = savitzkyGolaySmooth(yValues, qMax(5, smoothingWindow | 1));
+
+    // Compute smoothed x values (centered)
+    QVector<double> smoothX(smoothed.size());
+    int halfWindow = (qMax(5, smoothingWindow | 1) - 1) / 2;
+    for (int i = 0; i < smoothed.size(); ++i) {
+        int origIdx = qMin(i + halfWindow, xValues.size() - 1);
+        smoothX[i] = xValues[origIdx];
+    }
+
+    // Linear regression on smoothed data
+    double slope = 0, intercept = 0, rSquared = 0;
+    linearRegression(smoothX, smoothed, &slope, &intercept, &rSquared);
+
+    result.slope = slope;
+    result.rSquared = rSquared;
+
+    if (slope > 0.0001) {
+        result.overallDirection = TrendResult::Upward;
+    } else if (slope < -0.0001) {
+        result.overallDirection = TrendResult::Downward;
+    } else {
+        result.overallDirection = TrendResult::Flat;
+    }
+
+    // Turning point detection using first derivative sign change
+    // with prominence filtering
+    result.turningPointIndices = findTurningPoints(smoothed, xValues,
+                                                    qAbs(smoothed.last() - smoothed.first()) * 0.03);
+
+    return result;
+}
+
+/**
+ * @brief 分析曲线的周期性特征
+ *
+ * 流程：线性去趋势 → 自相关函数 (ACF) 估计周期 → 峰谷检测。
+ *
+ * @param points         曲线数据点列表
+ * @param peakThreshold  ACF 峰值阈值和峰谷检测的突出度比例
+ * @return 包含周期性标志、估计周期、峰谷索引的 PeriodicityResult
+ */
+PeriodicityResult CurveAnalyzer::analyzePeriodicity(const QList<CurvePoint> &points, double peakThreshold)
+{
+    PeriodicityResult result;
+    if (points.size() < 6) {
+        return result;
+    }
+
+    QVector<double> yValues(points.size());
+    QVector<double> xValues(points.size());
+    for (int i = 0; i < points.size(); ++i) {
+        yValues[i] = points.at(i).yValue;
+        xValues[i] = points.at(i).xValue;
+    }
+
+    // Remove linear trend
+    double slope = 0, intercept = 0, rSq = 0;
+    linearRegression(xValues, yValues, &slope, &intercept, &rSq);
+
+    QVector<double> detrended(yValues.size());
+    for (int i = 0; i < yValues.size(); ++i) {
+        detrended[i] = yValues[i] - (slope * xValues[i] + intercept);
+    }
+
+    // Smooth the detrended signal for better peak detection
+    QVector<double> smoothed = savitzkyGolaySmooth(detrended, 5);
+
+    // Autocorrelation for periodicity estimation
+    QVector<double> acf = autocorrelation(smoothed);
+
+    // 在ACF中寻找第一个显著峰值（跳过lag=0和lag=1），其对应lag即为估计周期
+    double maxAcf = 0;
+    int bestLag = 0;
+    for (int lag = 3; lag < acf.size() / 2; ++lag) {
+        if (acf[lag] > peakThreshold && acf[lag] > maxAcf) {
+            // Check if it's a local maximum
+            if (lag + 1 < acf.size() && acf[lag] > acf[lag - 1] && acf[lag] > acf[lag + 1]) {
+                maxAcf = acf[lag];
+                bestLag = lag;
+            }
+        }
+    }
+
+    if (bestLag > 0) {
+        result.isPeriodic = true;
+        result.estimatedPeriod = static_cast<double>(bestLag);
+        result.autocorrelationPeakValue = maxAcf;
+    }
+
+    // Peak and valley detection with prominence filtering
+    double amplitude = *std::max_element(yValues.begin(), yValues.end()) -
+                       *std::min_element(yValues.begin(), yValues.end());
+    double prominenceThreshold = amplitude * peakThreshold;
+
+    result.peakIndices = findLocalPeaks(yValues, prominenceThreshold, true);
+    result.valleyIndices = findLocalPeaks(yValues, prominenceThreshold, false);
+
+    return result;
+}
+
+/**
+ * @brief 简单移动平均平滑
+ * @param values      输入数据序列
+ * @param windowSize  移动窗口大小
+ * @return 平滑后的数据序列，长度为 values.size() - windowSize + 1
+ */
+QVector<double> CurveAnalyzer::movingAverage(const QVector<double> &values, int windowSize)
+{
+    if (windowSize <= 1 || values.size() <= windowSize) {
+        return values;
+    }
+
+    QVector<double> result;
+    result.reserve(values.size() - windowSize + 1);
+
+    double windowSum = 0;
+    for (int i = 0; i < windowSize; ++i) {
+        windowSum += values[i];
+    }
+    result.append(windowSum / windowSize);
+
+    for (int i = windowSize; i < values.size(); ++i) {
+        windowSum += values[i] - values[i - windowSize];
+        result.append(windowSum / windowSize);
+    }
+
+    return result;
+}
+
+/**
+ * @brief Savitzky-Golay 平滑的简化实现
+ *
+ * 使用二次加权近似代替精确多项式拟合，窗口大小自动调整为不小于 5 的奇数。
+ *
+ * @param values      输入数据序列
+ * @param windowSize  平滑窗口大小
+ * @return 平滑后的数据序列，长度与输入相同
+ */
+QVector<double> CurveAnalyzer::savitzkyGolaySmooth(const QVector<double> &values, int windowSize)
+{
+    // 确保窗口大小为奇数
+    if (windowSize % 2 == 0) windowSize++;
+    if (windowSize < 5) windowSize = 5;
+
+    int n = values.size();
+    if (n < windowSize) {
+        return movingAverage(values, qMax(3, n / 2 * 2 + 1));
+    }
+
+    int half = windowSize / 2;
+    QVector<double> result(n);
+
+    // Savitzky-Golay coefficients for polynomial order 2, window 5/7/9
+    // For simplicity, use a weighted average that approximates SG smoothing
+    for (int i = 0; i < n; ++i) {
+        double sum = 0;
+        double weightSum = 0;
+
+        for (int j = -half; j <= half; ++j) {
+            int idx = i + j;
+            if (idx < 0) idx = 0;
+            if (idx >= n) idx = n - 1;
+
+            // 二次加权函数（近似SG滤波器的多项式系数）
+            double w = 1.0 - static_cast<double>(j * j) / (half * half + 1);
+            w = w * w; // Square for sharper weighting
+            sum += values[idx] * w;
+            weightSum += w;
+        }
+
+        result[i] = sum / weightSum;
+    }
+
+    return result;
+}
+
+/**
+ * @brief 最小二乘法线性回归
+ *
+ * 对输入数据拟合 y = slope * x + intercept，并计算 R² 决定系数。
+ *
+ * @param x          自变量数据序列
+ * @param y          因变量数据序列
+ * @param slope      [out] 回归斜率，可为 nullptr
+ * @param intercept  [out] 回归截距，可为 nullptr
+ * @param rSquared   [out] R² 决定系数，可为 nullptr
+ */
+void CurveAnalyzer::linearRegression(const QVector<double> &x, const QVector<double> &y,
+                                      double *slope, double *intercept, double *rSquared)
+{
+    int n = qMin(x.size(), y.size());
+    if (n < 2) {
+        if (slope) *slope = 0;
+        if (intercept) *intercept = 0;
+        if (rSquared) *rSquared = 0;
+        return;
+    }
+
+    double sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0, sumY2 = 0;
+    for (int i = 0; i < n; ++i) {
+        sumX += x[i];
+        sumY += y[i];
+        sumXY += x[i] * y[i];
+        sumX2 += x[i] * x[i];
+        sumY2 += y[i] * y[i];
+    }
+
+    double denom = n * sumX2 - sumX * sumX;
+    if (qAbs(denom) < 1e-12) {
+        if (slope) *slope = 0;
+        if (intercept) *intercept = sumY / n;
+        if (rSquared) *rSquared = 0;
+        return;
+    }
+
+    double s = (n * sumXY - sumX * sumY) / denom;
+    double b = (sumY - s * sumX) / n;
+
+    if (slope) *slope = s;
+    if (intercept) *intercept = b;
+
+    if (rSquared) {
+        double ssRes = 0, ssTot = 0;
+        double meanY = sumY / n;
+        for (int i = 0; i < n; ++i) {
+            double fitted = s * x[i] + b;
+            ssRes += (y[i] - fitted) * (y[i] - fitted);
+            ssTot += (y[i] - meanY) * (y[i] - meanY);
+        }
+        *rSquared = (ssTot > 0) ? 1.0 - ssRes / ssTot : 0;
+    }
+}
+
+/**
+ * @brief 计算归一化自相关函数 (ACF)
+ *
+ * 用于检测信号的周期性，返回各 lag 下的自相关系数。
+ *
+ * @param values  输入数据序列
+ * @return 自相关系数序列，长度与输入相同，lag=0 处为 1.0
+ */
+QVector<double> CurveAnalyzer::autocorrelation(const QVector<double> &values)
+{
+    int n = values.size();
+    if (n < 2) {
+        return {1.0};
+    }
+
+    double mean = 0;
+    for (double v : values) mean += v;
+    mean /= n;
+
+    double variance = 0;
+    for (double v : values) variance += (v - mean) * (v - mean);
+
+    if (variance < 1e-12) {
+        QVector<double> acf(n, 0);
+        acf[0] = 1.0;
+        return acf;
+    }
+
+    QVector<double> acf(n);
+    for (int lag = 0; lag < n; ++lag) {
+        double sum = 0;
+        for (int i = 0; i < n - lag; ++i) {
+            sum += (values[i] - mean) * (values[i + lag] - mean);
+        }
+        acf[lag] = sum / variance;
+    }
+
+    return acf;
+}
+
+/**
+ * @brief 检测曲线的拐点（一阶导数符号变化位置）
+ *
+ * 基于一阶导数符号变化检测拐点，配合局部幅度阈值过滤虚假拐点。
+ *
+ * @param smoothed     平滑后的数据序列
+ * @param xValues      原始 x 坐标序列，用于索引映射
+ * @param minAmplitude 局部最小振幅阈值，低于此值的波动被忽略
+ * @return 拐点在原始数据中的索引列表
+ */
+QList<int> CurveAnalyzer::findTurningPoints(const QVector<double> &smoothed,
+                                             const QVector<double> &xValues,
+                                             double minAmplitude)
+{
+    QList<int> turningPoints;
+    if (smoothed.size() < 3) return turningPoints;
+
+    // 计算一阶差分（近似导数）
+    QVector<double> derivative(smoothed.size() - 1);
+    for (int i = 0; i < smoothed.size() - 1; ++i) {
+        derivative[i] = smoothed[i + 1] - smoothed[i];
+    }
+
+    // 检测导数符号变化：相邻差分异号即为拐点
+    for (int i = 1; i < derivative.size(); ++i) {
+        if (derivative[i] * derivative[i - 1] < 0) {
+            // 符号变化 → 拐点候选
+            int turningIdx = i;
+
+            // 检查局部幅度变化是否超过阈值，过滤微小波动
+            double localMax = smoothed[turningIdx];
+            double localMin = smoothed[turningIdx];
+            int searchRange = qMax(3, smoothed.size() / 10);
+
+            int start = qMax(0, turningIdx - searchRange);
+            int end = qMin(smoothed.size() - 1, turningIdx + searchRange);
+
+            for (int j = start; j <= end; ++j) {
+                if (smoothed[j] > localMax) localMax = smoothed[j];
+                if (smoothed[j] < localMin) localMin = smoothed[j];
+            }
+
+            if (localMax - localMin >= minAmplitude) {
+                // Map back to original xValues index
+                int origIdx = qMin(turningIdx + 2, xValues.size() - 1);
+                if (turningPoints.isEmpty() || turningPoints.last() != origIdx) {
+                    turningPoints.append(origIdx);
+                }
+            }
+        }
+    }
+
+    return turningPoints;
+}
+
+/**
+ * @brief 检测局部峰值或谷值
+ *
+ * 基于 prominence（突出度）过滤，避免噪声引起的虚假极值。
+ *
+ * @param values         输入数据序列
+ * @param minProminence  最小突出度阈值
+ * @param findPeaks      true 检测峰值，false 检测谷值
+ * @return 峰值或谷值在数据中的索引列表
+ */
+QList<int> CurveAnalyzer::findLocalPeaks(const QVector<double> &values, double minProminence, bool findPeaks)
+{
+    QList<int> peaks;
+    if (values.size() < 3) return peaks;
+
+    for (int i = 1; i < values.size() - 1; ++i) {
+        bool isPeak = findPeaks ? (values[i] > values[i-1] && values[i] > values[i+1])
+                                : (values[i] < values[i-1] && values[i] < values[i+1]);
+
+        if (!isPeak) continue;
+
+        // 计算prominence（突出度）：候选极值点与邻域最高/低值的差
+        double leftMax = values[i];
+        double rightMax = values[i];
+        int searchRange = qMax(3, values.size() / 8);
+
+        for (int j = qMax(0, i - searchRange); j < i; ++j) {
+            if (findPeaks) {
+                if (values[j] > leftMax) leftMax = values[j];
+            } else {
+                if (values[j] < leftMax) leftMax = values[j];
+            }
+        }
+        for (int j = i + 1; j < qMin(values.size(), i + searchRange + 1); ++j) {
+            if (findPeaks) {
+                if (values[j] > rightMax) rightMax = values[j];
+            } else {
+                if (values[j] < rightMax) rightMax = values[j];
+            }
+        }
+
+        double prominence;
+        if (findPeaks) {
+            double base = qMax(leftMax, rightMax);
+            prominence = values[i] - base;
+        } else {
+            double base = qMin(leftMax, rightMax);
+            prominence = base - values[i];
+        }
+
+        if (prominence >= minProminence) {
+            peaks.append(i);
+        }
+    }
+
+    return peaks;
+}

@@ -8,15 +8,24 @@
 
 #include "../core/copyplan.h"
 
+/** 路径处理和文件复制工具函数集合 */
 namespace PathUtils {
 
+/** 文件复制操作的结果 */
 enum class CopyResult {
-    Success,
-    Skipped,
-    Cancelled,
-    Failed
+    Success,    ///< 复制成功
+    Skipped,    ///< 因冲突策略为Skip而跳过
+    Cancelled,  ///< 被用户取消
+    Failed      ///< 操作失败
 };
 
+/**
+ * @brief 将路径转为统一的正斜杠格式
+ *
+ * 优先使用 canonical 路径以解析符号链接，失败时回退到绝对路径。
+ * @param path 原始路径
+ * @return 标准化后的路径
+ */
 inline QString normalizePath(const QString &path)
 {
     const QFileInfo info(path);
@@ -28,11 +37,20 @@ inline QString normalizePath(const QString &path)
     return QDir::fromNativeSeparators(info.absoluteFilePath());
 }
 
+/** 将路径转为系统原生分隔符格式（用于显示） */
 inline QString displayPath(const QString &path)
 {
     return QDir::toNativeSeparators(path);
 }
 
+/**
+ * @brief 生成不冲突的文件名
+ *
+ * 在目标路径基础上追加序号，如 "file (1).txt"、"folder (2)"。
+ * @param targetPath 目标路径
+ * @param directory 是否为目录
+ * @return 不冲突的完整路径
+ */
 inline QString uniquePathVariant(const QString &targetPath, bool directory)
 {
     const QFileInfo info(targetPath);
@@ -58,6 +76,12 @@ inline QString uniquePathVariant(const QString &targetPath, bool directory)
     }
 }
 
+/**
+ * @brief 确保目录存在，不存在则递归创建
+ * @param directoryPath 目录路径
+ * @param errorMessage [out] 失败时的错误信息
+ * @return 是否成功
+ */
 inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
 {
     QDir directory;
@@ -71,6 +95,17 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
     return false;
 }
 
+/**
+ * @brief 核心文件复制函数
+ *
+ * 支持 Skip/Rename/Overwrite 三种冲突策略，用 64KB 缓冲区分块复制，支持取消检查。
+ * @param sourceFilePath 源文件路径
+ * @param targetFilePath 目标文件路径（Rename策略下可能被修改）
+ * @param strategy 冲突处理策略
+ * @param detailMessage [out] 操作详情信息
+ * @param continueCheck 取消检查回调，返回 false 表示应取消
+ * @return 复制结果状态
+ */
     inline CopyResult copyFileWithStrategy(const QString &sourceFilePath,
                                            QString targetFilePath,
                                            ConflictStrategy strategy,
@@ -195,6 +230,17 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
     return CopyResult::Success;
 }
 
+/**
+ * @brief 递归复制目录
+ *
+ * 遍历源目录下所有文件和子目录，逐个复制到目标目录。遇到失败或取消立即中止。
+ * @param sourceDirectoryPath 源目录路径
+ * @param targetDirectoryPath 目标目录路径
+ * @param strategy 冲突处理策略
+ * @param detailMessage [out] 操作详情信息
+ * @param continueCheck 取消检查回调
+ * @return 复制结果状态
+ */
     inline CopyResult copyDirectoryRecursively(const QString &sourceDirectoryPath,
                                                QString targetDirectoryPath,
                                                ConflictStrategy strategy,

@@ -15,6 +15,10 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
+/**
+ * @brief 构造函数，初始化进度对话框的 UI 组件和信号连接
+ * @param parent 父窗口指针
+ */
 ProgressDialog::ProgressDialog(QWidget *parent)
     : QDialog(parent)
     , m_currentLabel(new QLabel(QStringLiteral("等待开始..."), this))
@@ -58,6 +62,10 @@ ProgressDialog::ProgressDialog(QWidget *parent)
     layout->addLayout(buttonLayout);
 }
 
+/**
+ * @brief 重置对话框状态以准备执行新的任务批次
+ * @param totalTasks 总任务数，用于设置进度条范围
+ */
 void ProgressDialog::prepare(int totalTasks)
 {
     m_isFinished = false;
@@ -74,11 +82,21 @@ void ProgressDialog::prepare(int totalTasks)
     m_closeButton->setEnabled(false);
 }
 
+/**
+ * @brief 获取日志编辑框中的全部文本内容
+ * @return 日志文本字符串
+ */
 QString ProgressDialog::logText() const
 {
     return m_logEdit->toPlainText();
 }
 
+/**
+ * @brief 更新进度条和当前任务状态标签
+ * @param completedTasks 已完成的任务数
+ * @param totalTasks 总任务数
+ * @param message 当前任务状态描述文本
+ */
 void ProgressDialog::setProgress(int completedTasks, int totalTasks, const QString &message)
 {
     m_progressBar->setRange(0, totalTasks > 0 ? totalTasks : 1);
@@ -86,11 +104,19 @@ void ProgressDialog::setProgress(int completedTasks, int totalTasks, const QStri
     m_currentLabel->setText(message);
 }
 
+/**
+ * @brief 向日志编辑框追加一条消息
+ * @param message 要追加的消息文本
+ */
 void ProgressDialog::appendMessage(const QString &message)
 {
     m_logEdit->appendPlainText(message);
 }
 
+/**
+ * @brief 设置暂停状态，更新按钮文本和当前状态标签
+ * @param paused true 表示暂停，false 表示继续
+ */
 void ProgressDialog::setPausedState(bool paused)
 {
     m_isPaused = paused;
@@ -100,6 +126,10 @@ void ProgressDialog::setPausedState(bool paused)
     }
 }
 
+/**
+ * @brief 标记任务完成，显示执行摘要并启用导出和关闭按钮
+ * @param summary 复制任务的执行摘要数据
+ */
 void ProgressDialog::markFinished(const CopySummary &summary)
 {
     m_isFinished = true;
@@ -122,6 +152,10 @@ void ProgressDialog::markFinished(const CopySummary &summary)
     m_closeButton->setEnabled(true);
 }
 
+/**
+ * @brief 窗口关闭事件处理，仅在任务已完成时允许关闭
+ * @param event 关闭事件对象
+ */
 void ProgressDialog::closeEvent(QCloseEvent *event)
 {
     if (m_isFinished) {
@@ -132,6 +166,9 @@ void ProgressDialog::closeEvent(QCloseEvent *event)
     event->ignore();
 }
 
+/**
+ * @brief 将当前日志内容导出为文本文件，用户可选择保存位置
+ */
 void ProgressDialog::exportLog()
 {
     const QString defaultDirectory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
@@ -161,6 +198,9 @@ void ProgressDialog::exportLog()
     QMessageBox::information(this, QStringLiteral("导出完成"), QStringLiteral("日志已导出到：%1").arg(filePath));
 }
 
+/**
+ * @brief 切换暂停/继续状态，并发出 pauseToggled 信号
+ */
 void ProgressDialog::togglePause()
 {
     if (m_isFinished) {
@@ -171,6 +211,9 @@ void ProgressDialog::togglePause()
     emit pauseToggled(m_isPaused);
 }
 
+/**
+ * @brief 请求取消当前任务，禁用暂停和取消按钮，并发出 cancelRequested 信号
+ */
 void ProgressDialog::requestCancel()
 {
     if (m_isFinished) {
@@ -183,6 +226,11 @@ void ProgressDialog::requestCancel()
     emit cancelRequested();
 }
 
+/**
+ * @brief 根据摘要数据生成格式化的汇总文本
+ * @param summary 复制任务的执行摘要数据
+ * @return 包含总任务数、完成数、成功数、失败数、跳过数的汇总文本
+ */
 QString ProgressDialog::buildSummaryText(const CopySummary &summary) const
 {
     const QString prefix = summary.cancelled ? QStringLiteral("汇总：任务已取消") : QStringLiteral("汇总");
