@@ -1,0 +1,33 @@
+适用于 .NET Framework MSBuild 版本 17.14.40+3e7442088
+
+  Automatic MOC for target Toolset
+  curveextractor.cpp
+D:\code\tset\Toolset\src\core\curveextractor.cpp(1784,34): warning C4129: “-：: 不可识别的字符转义序列 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+D:\code\tset\Toolset\src\core\curveextractor.cpp(2042,34): warning C4129: “-：: 不可识别的字符转义序列 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+D:\code\tset\Toolset\src\core\curveextractor.cpp(2622,26): warning C4477: “sprintf”: 格式字符串“%.0f”需要类型“double”的参数，但可变参数 5 拥有了类型“int” [D:\code\tset\Toolset\build\Toolset.vcxproj]
+D:\code\tset\Toolset\src\core\curveextractor.cpp(2639,39): error C3867: “QList<AutoDetectedParams>::end”: 非标准语法；请使用 "&" 来创建指向成员的指针 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+D:\code\tset\Toolset\src\core\curveextractor.cpp(2639,9): error C2672: “qSort”: 未找到匹配的重载函数 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+      D:\qt5.12.10\5.12.10\msvc2017_64\include\QtCore\qalgorithms.h(188,46):
+      可能是“void qSort(Container &)”
+          D:\code\tset\Toolset\src\core\curveextractor.cpp(2639,9):
+          “void qSort(Container &)”: 应输入 1 个参数，却提供了 3 个
+      D:\qt5.12.10\5.12.10\msvc2017_64\include\QtCore\qalgorithms.h(181,46):
+      或    “void qSort(RandomAccessIterator,RandomAccessIterator,LessThan)”
+      D:\qt5.12.10\5.12.10\msvc2017_64\include\QtCore\qalgorithms.h(174,46):
+      或    “void qSort(RandomAccessIterator,RandomAccessIterator)”
+          D:\code\tset\Toolset\src\core\curveextractor.cpp(2639,9):
+          “void qSort(RandomAccessIterator,RandomAccessIterator)”: 应输入 2 个参数，却提供了 3 个
+  
+D:\code\tset\Toolset\src\core\curveextractor.cpp(2652,39): error C3867: “QList<AutoDetectedParams>::end”: 非标准语法；请使用 "&" 来创建指向成员的指针 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+D:\code\tset\Toolset\src\core\curveextractor.cpp(2652,9): error C2672: “qSort”: 未找到匹配的重载函数 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+      D:\qt5.12.10\5.12.10\msvc2017_64\include\QtCore\qalgorithms.h(188,46):
+      可能是“void qSort(Container &)”
+          D:\code\tset\Toolset\src\core\curveextractor.cpp(2652,9):
+          “void qSort(Container &)”: 应输入 1 个参数，却提供了 3 个
+      D:\qt5.12.10\5.12.10\msvc2017_64\include\QtCore\qalgorithms.h(181,46):
+      或    “void qSort(RandomAccessIterator,RandomAccessIterator,LessThan)”
+      D:\qt5.12.10\5.12.10\msvc2017_64\include\QtCore\qalgorithms.h(174,46):
+      或    “void qSort(RandomAccessIterator,RandomAccessIterator)”
+          D:\code\tset\Toolset\src\core\curveextractor.cpp(2652,9):
+          “void qSort(RandomAccessIterator,RandomAccessIterator)”: 应输入 2 个参数，却提供了 3 个
+  

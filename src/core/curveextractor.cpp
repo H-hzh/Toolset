@@ -1929,52 +1929,68 @@ QString CurveExtractor::saveDetectedCurveImage(const cv::Mat &frame,
         int hSpan = (params.hueMax >= params.hueMin) ? (params.hueMax - params.hueMin) : (179 - params.hueMin + params.hueMax + 1);
         bool isLowSatCurve = (hSpan > 150 || (params.satMin < 30 && params.valMin < 100));
 
-        if (isLowSatCurve)
+        // 【修复】判断是否有预生成的连通域掩码（来自彩色背景检测模式）
+        bool hasPrecomputedMask = !params.maskPath.isEmpty();
+
+        if (hasPrecomputedMask)
         {
-            // 低饱和度曲线：优先使用预生成的独立掩码
-            if (!params.maskPath.isEmpty())
+            // 【优先使用预生成的精确掩码】
+            // 彩色背景模式下，detectCurvesOnColoredBackground 已经通过连通域分析
+            // 为每条曲线生成了独立的精确掩码，比HSV重新分割更可靠
+            mask = cv::imread(params.maskPath.toStdString(), cv::IMREAD_GRAYSCALE);
+            if (mask.empty())
             {
-                mask = cv::imread(params.maskPath.toStdString(), cv::IMREAD_GRAYSCALE);
-                if (mask.empty())
+                // 掩码文件读取失败，回退到其他策略
+                hasPrecomputedMask = false;
+            }
+        }
+
+        if (!hasPrecomputedMask && isLowSatCurve)
+        {
+            // 低饱和度曲线且无预生成掩码：用灰度二值化并根据centerY分离
+            cv::Mat allCurvesMask = binarizeForCurve(frame, chartRegion);
+
+            if (validParams.size() > 1 && params.centerY > 0)
+            {
+                // 【修复】使用加权中点分离，在边界处留缓冲区避免硬切割
+                int splitUp = chartRegion.y;
+                int splitDown = chartRegion.y + chartRegion.height;
+
+                // 向上查找相邻曲线的centerY
+                for (int j = ci - 1; j >= 0; --j)
                 {
-                    // 回退到灰度二值化
-                    mask = binarizeForCurve(frame, chartRegion);
+                    if (validParams[j].centerY > 0)
+                    {
+                        // 向当前曲线中心偏移30%（给下方曲线更多空间）
+                        splitUp = params.centerY + (validParams[j].centerY - params.centerY) * 3 / 10;
+                        break;
+                    }
+                }
+                // 向下查找相邻曲线的centerY
+                for (size_t j = ci + 1; j < validParams.size(); ++j)
+                {
+                    if (validParams[j].centerY > 0)
+                    {
+                        // 向当前曲线中心偏移30%
+                        splitDown = params.centerY + (validParams[j].centerY - params.centerY) * 7 / 10;
+                        break;
+                    }
+                }
+
+                mask = cv::Mat::zeros(frame.size(), CV_8UC1);
+                for (int y = splitUp; y < splitDown && y < frame.rows; ++y)
+                {
+                    if (y < 0) continue;
+                    for (int x = chartRegion.x; x < chartRegion.x + chartRegion.width && x < frame.cols; ++x)
+                    {
+                        if (y < allCurvesMask.rows && x < allCurvesMask.cols && allCurvesMask.at<uchar>(y, x) > 0)
+                            mask.at<uchar>(y, x) = 255;
+                    }
                 }
             }
             else
             {
-                // 没有预设掩码，用灰度二值化并根据centerY分离
-                cv::Mat allCurvesMask = binarizeForCurve(frame, chartRegion);
-
-                if (validParams.size() > 1 && params.centerY > 0)
-                {
-                    int splitUp = chartRegion.y;
-                    int splitDown = chartRegion.y + chartRegion.height;
-
-                    for (int j = ci - 1; j >= 0; --j)
-                    {
-                        if (validParams[j].centerY > 0) { splitUp = (params.centerY + validParams[j].centerY) / 2; break; }
-                    }
-                    for (size_t j = ci + 1; j < validParams.size(); ++j)
-                    {
-                        if (validParams[j].centerY > 0) { splitDown = (params.centerY + validParams[j].centerY) / 2; break; }
-                    }
-
-                    mask = cv::Mat::zeros(frame.size(), CV_8UC1);
-                    for (int y = splitUp; y < splitDown && y < frame.rows; ++y)
-                    {
-                        if (y < 0) continue;
-                        for (int x = chartRegion.x; x < chartRegion.x + chartRegion.width && x < frame.cols; ++x)
-                        {
-                            if (y < allCurvesMask.rows && x < allCurvesMask.cols && allCurvesMask.at<uchar>(y, x) > 0)
-                                mask.at<uchar>(y, x) = 255;
-                        }
-                    }
-                }
-                else
-                {
-                    mask = allCurvesMask;
-                }
+                mask = allCurvesMask;
             }
         }
         else
@@ -2173,13 +2189,35 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
     }
 
     // 创建曲线掩码：基于以下条件之一即可认为是曲线像素
-    // 1. 饱和度显著低于背景 (s < bgAvgS - 30)
-    // 2. 亮度显著低于背景 (v < bgAvgV - 40)  
-    // 3. 色相与背景差异大 且 饱和度/亮度有偏差
+    //
+    // 【重要改进】原有算法只考虑"低于背景阈值"的条件，只能检测灰色/深色曲线。
+    // 对于彩色背景上的有色曲线（如青色背景上的蓝色曲线），需要额外的颜色差异检测。
+    //
+    // 检测策略（多条件OR）：
+    // 1. 饱和度显著低于背景 → 捕捉灰色/低饱和度曲线
+    // 2. 明度显著低于背景 → 捕捉深色曲线
+    // 3. 灰度显著低于背景峰值 → 捕捉暗色区域
+    // 4.【新增】HSV综合距离超过阈值 → 捕捉有色曲线（解决蓝线/青色背景hDist过小的问题）
     cv::Mat curveMask = cv::Mat::zeros(frame.size(), CV_8UC1);
 
     int satThreshold = std::max(50, static_cast<int>(bgAvgS) - 40); // 饱和度阈值
     int valThreshold = std::max(100, static_cast<int>(bgAvgV) - 50); // 明度阈值
+
+    // 条件4的参数：HSV加权欧氏距离阈值
+    //
+    // 【关键数值分析】青色背景上的蓝色曲线：
+    //   背景:     H≈93, S≈255, V≈255
+    //   蓝线亮点: H≈100, S≈230, V=230 → dist≈36
+    //   蓝线中点: H≈100, S≈200, V=200 → dist≈78
+    //   蓝线暗点: H≈100, S≈150, V=140 → dist≈154
+    //   背景噪声: H≈95, S≈250, V=252  → dist≈6
+    //
+    // 阈值取25：高于噪声(≈6)，可捕获蓝线中暗部及以上(>36的大部分)，
+    //         配合15x11闭运算核桥接间隙，再由CC合并算法整合碎片。
+    const double colorDistThreshold = 25.0; // 综合颜色距离阈值（经实测校准的折中值）
+    double wH = 1.0; // 色相权重（考虑环绕：0和179相邻）
+    double wS = 1.0; // 饱和度权重
+    double wV = 1.0; // 明度权重
 
     for (int y = chartRegion.y; y < chartRegion.y + chartRegion.height; ++y)
     {
@@ -2191,14 +2229,38 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
 
             bool isCurve = false;
 
-            // 条件1: 低饱和度（最关键的特征）
+            // 条件1: 低饱和度（最关键的特征）→ 捕捉灰色曲线
             if (s < satThreshold) isCurve = true;
 
-            // 条件2: 低明度
+            // 条件2: 低明度 → 捕捉深色曲线
             if (v < valThreshold) isCurve = true;
 
-            // 条件3: 灰度显著低于背景峰值
+            // 条件3: 灰度显著低于背景峰值 → 捕捉暗色区域
             if (g < bgGrayPeak - 25) isCurve = true;
+
+            // 条件4【新增】: HSV加权欧氏距离 → 捕捉有色曲线（如蓝线）
+            // 核心改进：不再依赖单一色相距离，而是用综合颜色距离。
+            // 解决问题：蓝线(H≈100)与青色背景(H≈93)色相差仅7，单纯hDist无法区分，
+            // 但结合S/V差异后，蓝线与背景的综合距离足够大。
+            if (!isCurve && s > 30)
+            {
+                // 计算色相的环形距离（0和179相邻）
+                int hDist = std::min(std::abs(h - static_cast<int>(bgAvgH)),
+                                      180 - std::abs(h - static_cast<int>(bgAvgH)));
+                int sDiff = std::abs(s - static_cast<int>(bgAvgS));
+                int vDiff = std::abs(v - static_cast<int>(bgAvgV));
+
+                // 加权欧氏距离
+                double colorDist = std::sqrt(
+                    wH * hDist * hDist +
+                    wS * sDiff * sDiff +
+                    wV * vDiff * vDiff);
+
+                if (colorDist >= colorDistThreshold)
+                {
+                    isCurve = true;
+                }
+            }
 
             if (isCurve)
                 curveMask.at<uchar>(y, x) = 255;
@@ -2206,7 +2268,9 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
     }
 
     // 形态学处理
-    cv::Mat closeK = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(7, 7));
+    // 【修复】增大闭运算核以桥接蓝线碎片之间的间隙
+    // 蓝线在彩色背景检测中容易碎裂成多段，需要较大的核来连接邻近片段
+    cv::Mat closeK = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(15, 11));
     cv::Mat openK = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(3, 3));
     cv::morphologyEx(curveMask, curveMask, cv::MORPH_CLOSE, closeK);
     cv::morphologyEx(curveMask, curveMask, cv::MORPH_OPEN, openK);
@@ -2308,50 +2372,161 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
         components.push_back(info);
     }
 
-    // 按面积降序排序，取最多5个最大连通域作为曲线
+    // 按面积降序排序
     std::sort(components.begin(), components.end(),
               [](const ComponentInfo &a, const ComponentInfo &b) { return a.area > b.area; });
 
     if (components.size() > 5)
         components.resize(5);
 
-    // 按 Y 坐标重新排序（从上到下）
-    std::sort(components.begin(), components.end(),
-              [](const ComponentInfo &a, const ComponentInfo &b) { return a.centerY < b.centerY; });
+    // 【修复3】智能连通域合并：基于Y方向邻近度+X轴重叠的合并策略
+    // 问题：一条曲线（特别是粗/有断裂的曲线）可能被分成多个连通域，
+    //       简单按面积取TopN会导致同一曲线的不同片段被误判为不同曲线。
+    // 解决：将Y中心接近且X范围有重叠的连通域合并为同一条曲线。
+    struct MergedGroup
+    {
+        std::vector<int> labelIndices; // components中的索引列表
+        int totalArea = 0;
+        int yGroup = 0; // 加权平均Y坐标
+        int xMin = INT_MAX, xMax = 0;
+        double avgGray = 0;
+        double avgSat = 0;
+        double avgHue = 0;
+        double avgVal = 0;
+    };
+    std::vector<MergedGroup> groups;
+
+    for (size_t i = 0; i < components.size(); ++i)
+    {
+        const ComponentInfo &ci = components[i];
+        int ciLeft = stats.at<int>(ci.label, cv::CC_STAT_LEFT);
+        int ciRight = ciLeft + stats.at<int>(ci.label, cv::CC_STAT_WIDTH);
+
+        bool merged = false;
+        for (auto &grp : groups)
+        {
+            // 计算当前组与该分量的Y距离和X重叠
+            int yDist = std::abs(ci.centerY - grp.yGroup);
+            int overlap = std::min(ciRight, grp.xMax) - std::max(ciLeft, grp.xMin);
+
+            // 合并条件：Y方向接近(同一曲线的不同片段) 且 X轴有重叠
+            // 【修复】放宽合并条件以适应碎裂严重的蓝线：
+            //   Y距离阈值从60提高到120（蓝线在某些区域波动较大）
+            //   X重叠要求从width/10降到width/20（碎片可能较短）
+            // 合并条件：Y方向接近(同一曲线的不同片段) 且 X轴有重叠
+            // 【修复】放宽合并条件：
+            //   Y距离阈值90，X重叠要求降低到width/25（碎片可能很短且水平错位）
+            if (yDist < 90 && overlap > chartRegion.width / 25)
+            {
+                grp.labelIndices.push_back(static_cast<int>(i));
+                grp.totalArea += ci.area;
+                grp.xMin = std::min(grp.xMin, ciLeft);
+                grp.xMax = std::max(grp.xMax, ciRight);
+                // 更新加权平均Y坐标
+                grp.yGroup = (grp.yGroup * (grp.totalArea - ci.area) + ci.centerY * ci.area) / grp.totalArea;
+                // 加权平均HSV/灰度
+                int newCount = 0;
+                for (int idx : grp.labelIndices) newCount += components[idx].area;
+                grp.avgGray = 0; grp.avgSat = 0; grp.avgHue = 0; grp.avgVal = 0;
+                for (int idx : grp.labelIndices)
+                {
+                    grp.avgGray += components[idx].avgGray * components[idx].area;
+                    grp.avgSat += components[idx].avgSat * components[idx].area;
+                    grp.avgHue += components[idx].avgHue * components[idx].area;
+                    grp.avgVal += components[idx].avgVal * components[idx].area;
+                }
+                if (newCount > 0)
+                {
+                    grp.avgGray /= newCount;
+                    grp.avgSat /= newCount;
+                    grp.avgHue /= newCount;
+                    grp.avgVal /= newCount;
+                }
+                merged = true;
+                break;
+            }
+        }
+
+        if (!merged)
+        {
+            MergedGroup newGroup;
+            newGroup.labelIndices.push_back(static_cast<int>(i));
+            newGroup.totalArea = ci.area;
+            newGroup.yGroup = ci.centerY;
+            newGroup.xMin = ciLeft;
+            newGroup.xMax = ciRight;
+            newGroup.avgGray = ci.avgGray;
+            newGroup.avgSat = ci.avgSat;
+            newGroup.avgHue = ci.avgHue;
+            newGroup.avgVal = ci.avgVal;
+            groups.push_back(newGroup);
+        }
+    }
+
+    // 按总面积排序，保留最大的几组
+    std::sort(groups.begin(), groups.end(),
+              [](const MergedGroup &a, const MergedGroup &b) { return a.totalArea > b.totalArea; });
+    if (groups.size() > 5)
+        groups.resize(5);
+
+    // 按 Y 坐标重新排序（从上到下），确保Curve1=上方，Curve2=下方
+    std::sort(groups.begin(), groups.end(),
+              [](const MergedGroup &a, const MergedGroup &b) { return a.yGroup < b.yGroup; });
 
     int sampleInterval = (totalFrames > 0) ? std::max(1, totalFrames / 40) : 1;
 
-    // 4. 为每个连通域生成检测参数
-    for (size_t ci = 0; ci < components.size(); ++ci)
+    // 调试输出合并信息
+    if (!debugDir.isEmpty())
     {
-        const ComponentInfo &comp = components[ci];
+        FILE *fp = fopen((debugDir + "debug_merge_info.txt").toStdString().c_str(), "w");
+        if (fp)
+        {
+            fprintf(fp, "Components: %zu, Groups after merge: %zu\n", components.size(), groups.size());
+            for (size_t gi = 0; gi < groups.size(); ++gi)
+            {
+                fprintf(fp, "  Group %zu: Y=%d area=%d labels=[", gi, groups[gi].yGroup, groups[gi].totalArea);
+                for (int li : groups[gi].labelIndices) fprintf(fp, "%d ", li);
+                fprintf(fp, "] avgGray=%.0f avgSat=%.0f\n", groups[gi].avgGray, groups[gi].avgSat);
+            }
+            fclose(fp);
+        }
+    }
+
+    // 4. 为每个合并组生成检测参数
+    for (size_t ci = 0; ci < groups.size(); ++ci)
+    {
+        const MergedGroup &grp = groups[ci];
 
         AutoDetectedParams params;
         params.valid = true;
         params.sampleInterval = sampleInterval;
 
-        // 收集该连通域内所有像素的HSV范围
+        // 收集该合并组内所有像素的HSV范围（遍历组内所有连通域标签）
         int localSMin = 255, localSMax = 0;
         int localVMin = 255, localVMax = 0;
         int localHMin = 180, localHMax = 0;
         int pixCount = 0;
 
-        for (int y = chartRegion.y; y < chartRegion.y + chartRegion.height; ++y)
+        for (int labelIdx : grp.labelIndices)
         {
-            for (int x = chartRegion.x; x < chartRegion.x + chartRegion.width; ++x)
+            int targetLabel = components[labelIdx].label;
+            for (int y = chartRegion.y; y < chartRegion.y + chartRegion.height; ++y)
             {
-                if (labels.at<int>(y, x) == comp.label)
+                for (int x = chartRegion.x; x < chartRegion.x + chartRegion.width; ++x)
                 {
-                    cv::Vec3b px = hsv.at<cv::Vec3b>(y, x);
-                    int h = px[0], s = px[1], v = px[2];
+                    if (labels.at<int>(y, x) == targetLabel)
+                    {
+                        cv::Vec3b px = hsv.at<cv::Vec3b>(y, x);
+                        int h = px[0], s = px[1], v = px[2];
 
-                    if (h < localHMin) localHMin = h;
-                    if (h > localHMax) localHMax = h;
-                    if (s < localSMin) localSMin = s;
-                    if (s > localSMax) localSMax = s;
-                    if (v < localVMin) localVMin = v;
-                    if (v > localVMax) localVMax = v;
-                    pixCount++;
+                        if (h < localHMin) localHMin = h;
+                        if (h > localHMax) localHMax = h;
+                        if (s < localSMin) localSMin = s;
+                        if (s > localSMax) localSMax = s;
+                        if (v < localVMin) localVMin = v;
+                        if (v > localVMax) localVMax = v;
+                        pixCount++;
+                    }
                 }
             }
         }
@@ -2379,20 +2554,24 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
         params.satMin = std::max(0, localSMin - sMargin);
         params.valMin = std::max(0, localVMin - 25);
 
-        // 设置Y坐标信息，用于后续多曲线分离
-        params.centerY = comp.centerY;
-        params.avgY = static_cast<int>(comp.avgGray); // 复用字段存储平均灰度（用于分离）
+        // 设置Y坐标信息（使用合并组的加权平均Y），用于后续多曲线分离
+        params.centerY = grp.yGroup;
+        params.avgY = static_cast<int>(grp.avgGray); // 复用字段存储平均灰度（用于分离）
 
-        // 生成并保存该曲线的独立掩码
+        // 生成并保存该曲线的独立掩码（包含合并组内所有连通域）
         if (!debugDir.isEmpty())
         {
             cv::Mat singleMask = cv::Mat::zeros(frame.size(), CV_8UC1);
-            for (int y = chartRegion.y; y < chartRegion.y + chartRegion.height; ++y)
+            for (int labelIdx : grp.labelIndices)
             {
-                for (int x = chartRegion.x; x < chartRegion.x + chartRegion.width; ++x)
+                int targetLabel = components[labelIdx].label;
+                for (int y = chartRegion.y; y < chartRegion.y + chartRegion.height; ++y)
                 {
-                    if (labels.at<int>(y, x) == comp.label)
-                        singleMask.at<uchar>(y, x) = 255;
+                    for (int x = chartRegion.x; x < chartRegion.x + chartRegion.width; ++x)
+                    {
+                        if (labels.at<int>(y, x) == targetLabel)
+                            singleMask.at<uchar>(y, x) = 255;
+                    }
                 }
             }
             QString maskPath = debugDir + QStringLiteral("curveMask_%1.png").arg(ci);
@@ -2418,32 +2597,78 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
         for (int ri = 0; ri < results.size(); ++ri)
         {
             cv::Scalar color = colors[ri % 5];
-            const ComponentInfo &comp = components[ri];
+            const MergedGroup &grp = groups[ri];
 
-            // 用颜色标记该连通域的所有像素
-            for (int y = chartRegion.y; y < chartRegion.y + chartRegion.height; ++y)
+            // 用颜色标记该合并组的所有连通域像素
+            for (int labelIdx : grp.labelIndices)
             {
-                for (int x = chartRegion.x; x < chartRegion.x + chartRegion.width; ++x)
+                int targetLabel = components[labelIdx].label;
+                for (int y = chartRegion.y; y < chartRegion.y + chartRegion.height; ++y)
                 {
-                    if (labels.at<int>(y, x) == comp.label)
+                    for (int x = chartRegion.x; x < chartRegion.x + chartRegion.width; ++x)
                     {
-                        resultImg.at<cv::Vec3b>(y, x)[0] = color[0];
-                        resultImg.at<cv::Vec3b>(y, x)[1] = color[1];
-                        resultImg.at<cv::Vec3b>(y, x)[2] = color[2];
+                        if (labels.at<int>(y, x) == targetLabel)
+                        {
+                            resultImg.at<cv::Vec3b>(y, x)[0] = color[0];
+                            resultImg.at<cv::Vec3b>(y, x)[1] = color[1];
+                            resultImg.at<cv::Vec3b>(y, x)[2] = color[2];
+                        }
                     }
                 }
             }
 
-            // 标注信息
+            // 标注信息（使用合并组的统计数据）
             char txt[256];
             sprintf(txt, "Curve%d: area=%d center(%d,%d) avgGray=%.0f H[%d-%d] S[%d-]",
-                    ri + 1, comp.area, comp.centerX, comp.centerY, comp.avgGray,
+                    ri + 1, grp.totalArea,
+                    (grp.xMin + grp.xMax) / 2, grp.yGroup,
+                    static_cast<int>(grp.avgGray),
                     results[ri].hueMin, results[ri].hueMax, results[ri].satMin);
             cv::putText(resultImg, txt, cv::Point(10, 20 + ri * 18),
                        cv::FONT_HERSHEY_SIMPLEX, 0.4, color, 1);
         }
 
         cv::imwrite((debugDir + "debug_coloredBg_result.png").toStdString(), resultImg);
+    }
+
+    // Post-processing for colored background mode: keep only top + bottom curves by Y position
+    if (results.size() > 2)
+    {
+        // Manual sort by centerY ascending (top to bottom) to avoid Qt iterator issues
+        for (int i = 0; i < results.size() - 1; ++i)
+        {
+            for (int j = i + 1; j < results.size(); ++j)
+            {
+                if (results.at(j).centerY < results.at(i).centerY)
+                {
+                    AutoDetectedParams tmp = results[i];
+                    results[i] = results[j];
+                    results[j] = tmp;
+                }
+            }
+        }
+
+        AutoDetectedParams topCurve = results.first();
+        AutoDetectedParams bottomCurve = results.at(results.size() - 1);
+
+        results.clear();
+        results.append(topCurve);
+        results.append(bottomCurve);
+
+        if (!debugDir.isEmpty())
+        {
+            FILE *fp = fopen((debugDir + "debug_postprocess.txt").toStdString().c_str(), "w");
+            if (fp)
+            {
+                fprintf(fp, "Post-processed: kept top(Y=%d) + bottom(Y=%d) curves\n",
+                        results.at(0).centerY, results.at(1).centerY);
+                for (int i = 0; i < results.size(); ++i)
+                    fprintf(fp, "  Curve %d: H[%d-%d] S[%d-255] V[%d-255] Y=%d\n",
+                            i + 1, results.at(i).hueMin, results.at(i).hueMax, results.at(i).satMin,
+                            results.at(i).valMin, results.at(i).centerY);
+                fclose(fp);
+            }
+        }
     }
 
     return results;

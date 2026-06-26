@@ -2,37 +2,7 @@
 
   Automatic MOC for target Toolset
   curveextractor.cpp
-D:\code\tset\Toolset\src\core\curveextractor.cpp(1311,9): error C2374: “step”: 重定义；多次初始化 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-      D:\code\tset\Toolset\src\core\curveextractor.cpp(1239,9):
-      参见“step”的声明
-  
-D:\code\tset\Toolset\src\core\curveextractor.cpp(1311,9): error C2086: “int step”: 重定义 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-      D:\code\tset\Toolset\src\core\curveextractor.cpp(1239,9):
-      参见“step”的声明
-  
-D:\code\tset\Toolset\src\core\curveextractor.cpp(1312,9): error C2374: “xEnd”: 重定义；多次初始化 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-      D:\code\tset\Toolset\src\core\curveextractor.cpp(1240,9):
-      参见“xEnd”的声明
-  
-D:\code\tset\Toolset\src\core\curveextractor.cpp(1312,9): error C2086: “int xEnd”: 重定义 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-      D:\code\tset\Toolset\src\core\curveextractor.cpp(1240,9):
-      参见“xEnd”的声明
-  
-D:\code\tset\Toolset\src\core\curveextractor.cpp(1313,9): error C2374: “yEnd”: 重定义；多次初始化 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-      D:\code\tset\Toolset\src\core\curveextractor.cpp(1241,9):
-      参见“yEnd”的声明
-  
-D:\code\tset\Toolset\src\core\curveextractor.cpp(1313,9): error C2086: “int yEnd”: 重定义 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-      D:\code\tset\Toolset\src\core\curveextractor.cpp(1241,9):
-      参见“yEnd”的声明
-  
-D:\code\tset\Toolset\src\core\curveextractor.cpp(1786,34): warning C4129: “-：: 不可识别的字符转义序列 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-D:\code\tset\Toolset\src\core\curveextractor.cpp(1971,34): warning C4129: “-：: 不可识别的字符转义序列 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-D:\code\tset\Toolset\src\core\curveextractor.cpp(2104,42): error C2065: “MORPH_OPEN”: 未声明的标识符 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-D:\code\tset\Toolset\src\core\curveextractor.cpp(2106,46): error C2065: “MORPH_OPEN”: 未声明的标识符 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-D:\code\tset\Toolset\src\core\curveextractor.cpp(2154,34): error C2065: “CC_STAT_WIDTH”: 未声明的标识符 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-D:\code\tset\Toolset\src\core\curveextractor.cpp(2155,34): error C2065: “CC_STAT_HEIGHT”: 未声明的标识符 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-D:\code\tset\Toolset\src\core\curveextractor.cpp(2169,41): error C2065: “CC_STAT_LEFT”: 未声明的标识符 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-D:\code\tset\Toolset\src\core\curveextractor.cpp(2170,41): error C2065: “CC_STAT_TOP”: 未声明的标识符 [D:\code\tset\Toolset\build\Toolset.vcxproj]
-  progressdialog.cpp
-  正在生成代码...
+D:\code\tset\Toolset\src\core\curveextractor.cpp(1784,34): warning C4129: “-：: 不可识别的字符转义序列 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+D:\code\tset\Toolset\src\core\curveextractor.cpp(2042,34): warning C4129: “-：: 不可识别的字符转义序列 [D:\code\tset\Toolset\build\Toolset.vcxproj]
+D:\code\tset\Toolset\src\core\curveextractor.cpp(2622,26): warning C4477: “sprintf”: 格式字符串“%.0f”需要类型“double”的参数，但可变参数 5 拥有了类型“int” [D:\code\tset\Toolset\build\Toolset.vcxproj]
+  Toolset.vcxproj -> D:\code\tset\Toolset\build\bin\Debug\Toolset.exe
