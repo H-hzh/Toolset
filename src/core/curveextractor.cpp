@@ -1481,9 +1481,9 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
     if (globalMax < 5)
         return results;
 
-    int peakThreshold = globalMax / 5; // 20% of global max
+    int peakThreshold = std::max(3, globalMax / 10); // retain weaker but spatially coherent curves
 
-    // Find all local peaks above threshold, with min distance of 20 bins
+    // Find all local peaks above threshold; nearby peaks are merged only within 10 hue bins.
     struct Peak
     {
         int bin;
@@ -1519,7 +1519,7 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
         for (int j = peaks.size() - 1; j >= 0; --j)
         {
             int dist = std::min(std::abs(i - peaks[j].bin), 180 - std::abs(i - peaks[j].bin));
-            if (dist < 20)
+            if (dist < 10)
             {
                 if (smoothed[i] > peaks[j].value)
                 {
