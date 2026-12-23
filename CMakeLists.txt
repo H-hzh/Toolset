@@ -85,6 +85,25 @@ if(USE_OPENCV)
     target_link_libraries(${PROJECT_NAME} PRIVATE ${OpenCV_LIBS})
     target_include_directories(${PROJECT_NAME} PRIVATE ${OpenCV_INCLUDE_DIRS})
 
+    # Synthetic regression tests for HSV seam handling and invalid coordinate geometry.
+    include(CTest)
+    if(BUILD_TESTING)
+        add_executable(CurveExtractorRegressionTests
+            tests/curveextractor_regression.cpp
+            src/core/curveextractor.cpp
+            src/core/curveextractor.h
+            src/core/curvemodel.h
+        )
+        target_include_directories(CurveExtractorRegressionTests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+            ${OpenCV_INCLUDE_DIRS}
+        )
+        target_compile_definitions(CurveExtractorRegressionTests PRIVATE USE_OPENCV)
+        target_link_libraries(CurveExtractorRegressionTests PRIVATE ${QT_LIBS} ${OpenCV_LIBS})
+        add_test(NAME CurveExtractorRegressionTests COMMAND CurveExtractorRegressionTests)
+    endif()
+
     # Copy OpenCV DLLs to output directory
     if(WIN32)
         file(GLOB OPENCV_DLLS "${OpenCV_DIR}/x64/vc16/bin/*.dll")
