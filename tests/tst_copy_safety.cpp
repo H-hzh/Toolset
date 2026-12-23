@@ -6,6 +6,7 @@
 
 #include "../src/common/pathutils.h"
 #include "../src/core/copyservice.h"
+#include "../src/core/copyworker.h"
 
 class CopySafetyTest : public QObject
 {
@@ -172,6 +173,47 @@ private slots:
         QCOMPARE(readFile(QDir(target).filePath(QStringLiteral("good.txt"))),
                  QByteArray("copied"));
         QVERIFY(message.contains(QStringLiteral("部分失败")));
+    }
+
+    void workerReportsPartialFailureAndCopiesSiblings()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+
+        const QString source = temporary.filePath(QStringLiteral("source"));
+        const QString targetRoot = temporary.filePath(QStringLiteral("target"));
+        const QString targetDirectory = QDir(targetRoot).filePath(QStringLiteral("source"));
+        QVERIFY(QDir().mkpath(source));
+        QVERIFY(QDir().mkpath(targetDirectory));
+        QVERIFY(writeFile(QDir(source).filePath(QStringLiteral("blocked.txt")),
+                          QByteArray("cannot replace a directory")));
+        QVERIFY(writeFile(QDir(source).filePath(QStringLiteral("good.txt")),
+                          QByteArray("copied")));
+        QVERIFY(QDir().mkpath(QDir(targetDirectory).filePath(QStringLiteral("blocked.txt"))));
+
+        CopyPlan plan;
+        SourceEntry entry;
+        entry.path = source;
+        entry.isDirectory = true;
+        plan.sources.append(entry);
+        plan.targetDirectories.append(targetRoot);
+        plan.conflictStrategy = ConflictStrategy::Overwrite;
+
+        CopySummary summary;
+        bool finished = false;
+        CopyWorker worker(plan);
+        QObject::connect(&worker, &CopyWorker::finished, &worker,
+                         [&summary, &finished](const CopySummary &result) {
+            summary = result;
+            finished = true;
+        });
+        worker.process();
+
+        QVERIFY(finished);
+        QCOMPARE(summary.failureCount, 1);
+        QCOMPARE(summary.completedTasks, 1);
+        QCOMPARE(readFile(QDir(targetDirectory).filePath(QStringLiteral("good.txt"))),
+                 QByteArray("copied"));
     }
 
     void skipAndRenameStrategiesRemainFunctional()
