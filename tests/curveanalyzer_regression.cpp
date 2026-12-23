@@ -66,6 +66,20 @@ int main(int argc, char **argv)
     assert(!plateauResult.peakIndices.isEmpty());
     assert(!plateauResult.valleyIndices.isEmpty());
 
+    // Long traces are downsampled only for ACF; reported periods remain in
+    // original sample units rather than the reduced sequence's units.
+    QList<CurvePoint> longPeriodic;
+    for (int i = 0; i < 10000; ++i)
+    {
+        CurvePoint p;
+        p.xValue = static_cast<double>(i);
+        p.yValue = std::sin(2.0 * 3.141592653589793 * i / 48.0);
+        longPeriodic.append(p);
+    }
+    const PeriodicityResult longResult = CurveAnalyzer::analyzePeriodicity(longPeriodic, 0.2);
+    assert(longResult.isPeriodic);
+    assert(std::abs(longResult.estimatedPeriod - 48.0) <= 6.0);
+
     std::cout << "Curve analyzer regression tests passed.\n";
     return 0;
 }
