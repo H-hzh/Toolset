@@ -471,52 +471,61 @@ QList<int> CurveAnalyzer::findTurningPoints(const QVector<double> &smoothed,
  * @param findPeaks      true 检测峰值，false 检测谷值
  * @return 峰值或谷值在数据中的索引列表
  */
-QList<int> CurveAnalyzer::findLocalPeaks(const QVector<double> &values, double minProminence, bool findPeaks)
+QList<int> CurveAnalyzer::findLocalPeaks(const QVector<double> &values,
+                                              double minProminence, bool findPeaks)
 {
     QList<int> peaks;
-    if (values.size() < 3) return peaks;
+    if (values.size() < 3)
+        return peaks;
 
-    for (int i = 1; i < values.size() - 1; ++i) {
-        bool isPeak = findPeaks ? (values[i] > values[i-1] && values[i] > values[i+1])
-                                : (values[i] < values[i-1] && values[i] < values[i+1]);
+    const int searchRange = qMax(3, values.size() / 8);
+    const double epsilon = 1e-12;
+    int i = 1;
+    while (i < values.size() - 1)
+    {
+        const int plateauStart = i;
+        int plateauEnd = i;
+        while (plateauEnd + 1 < values.size() - 1 &&
+               std::abs(values[plateauEnd + 1] - values[plateauStart]) <= epsilon)
+        {
+            ++plateauEnd;
+        }
 
-        if (!isPeak) continue;
+        const double candidate = values[plateauStart];
+        const bool isExtreme = findPeaks
+            ? (candidate > values[plateauStart - 1] && candidate > values[plateauEnd + 1])
+            : (candidate < values[plateauStart - 1] && candidate < values[plateauEnd + 1]);
 
-        // Prominence is measured from the nearer surrounding contour:
-        // peaks use the higher of the left/right minima; valleys use the lower
-        // of the left/right maxima. Using maxima for peaks (and minima for
-        // valleys) made prominence non-positive and suppressed nearly all results.
-        double leftBase = values[i];
-        double rightBase = values[i];
-        int searchRange = qMax(3, values.size() / 8);
+        if (isExtreme)
+        {
+            const int index = (plateauStart + plateauEnd) / 2;
+            double leftBase = candidate;
+            double rightBase = candidate;
 
-        for (int j = qMax(0, i - searchRange); j < i; ++j) {
-            if (findPeaks) {
-                if (values[j] < leftBase) leftBase = values[j];
-            } else {
-                if (values[j] > leftBase) leftBase = values[j];
+            for (int j = qMax(0, plateauStart - searchRange); j < plateauStart; ++j)
+            {
+                if (findPeaks)
+                    leftBase = qMin(leftBase, values[j]);
+                else
+                    leftBase = qMax(leftBase, values[j]);
             }
-        }
-        for (int j = i + 1; j < qMin(values.size(), i + searchRange + 1); ++j) {
-            if (findPeaks) {
-                if (values[j] < rightBase) rightBase = values[j];
-            } else {
-                if (values[j] > rightBase) rightBase = values[j];
+            for (int j = plateauEnd + 1;
+                 j < qMin(values.size(), plateauEnd + searchRange + 1); ++j)
+            {
+                if (findPeaks)
+                    rightBase = qMin(rightBase, values[j]);
+                else
+                    rightBase = qMax(rightBase, values[j]);
             }
+
+            const double base = findPeaks ? qMax(leftBase, rightBase)
+                                          : qMin(leftBase, rightBase);
+            const double prominence = findPeaks ? candidate - base : base - candidate;
+            if (prominence >= minProminence)
+                peaks.append(index);
         }
 
-        double prominence;
-        if (findPeaks) {
-            const double base = qMax(leftBase, rightBase);
-            prominence = values[i] - base;
-        } else {
-            const double base = qMin(leftBase, rightBase);
-            prominence = base - values[i];
-        }
-
-        if (prominence >= minProminence) {
-            peaks.append(i);
-        }
+        i = plateauEnd + 1;
     }
 
     return peaks;
