@@ -50,6 +50,19 @@ int main(int argc, char **argv)
     assert(!periodicity.peakIndices.isEmpty());
     assert(!periodicity.valleyIndices.isEmpty());
 
+    QList<CurvePoint> flatExtrema;
+    const double plateauSamples[] = {0.0, 1.0, 1.0, 1.0, 0.0, -1.0, -1.0, 0.0};
+    for (int i = 0; i < 8; ++i)
+    {
+        CurvePoint p;
+        p.xValue = static_cast<double>(i);
+        p.yValue = plateauSamples[i];
+        flatExtrema.append(p);
+    }
+    const PeriodicityResult plateauResult = CurveAnalyzer::analyzePeriodicity(flatExtrema, 0.05);
+    assert(!plateauResult.peakIndices.isEmpty());
+    assert(!plateauResult.valleyIndices.isEmpty());
+
     std::cout << "Curve analyzer regression tests passed.\n";
     return 0;
 }
