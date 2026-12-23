@@ -2,6 +2,7 @@
 
 #include <QtMath>
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 
 /**
