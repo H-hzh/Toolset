@@ -15,7 +15,7 @@ static cv::Mat makeHueBoundaryAndBlueCurves()
     cv::line(hsv, cv::Point(25, 70), cv::Point(155, 70), cv::Scalar(179, 230, 220), 5);
     cv::line(hsv, cv::Point(155, 70), cv::Point(295, 70), cv::Scalar(0, 230, 220), 5);
     // A nearby orange hue must not be merged into the red seam-crossing trace.
-    cv::line(hsv, cv::Point(25, 115), cv::Point(295, 115), cv::Scalar(15, 230, 220), 5);
+    cv::line(hsv, cv::Point(25, 115), cv::Point(295, 115), cv::Scalar(15, 120, 180), 5);
     cv::line(hsv, cv::Point(25, 160), cv::Point(295, 160), cv::Scalar(110, 230, 220), 5);
 
     cv::Mat bgr;
@@ -47,19 +47,28 @@ int main(int argc, char **argv)
     bool foundWrappedRed = false;
     bool foundOrange = false;
     bool foundBlue = false;
+    int redSatMin = -1;
+    int orangeSatMin = -1;
     for (const AutoDetectedParams &p : detected)
     {
         assert(p.valid);
         if (p.hueMin > p.hueMax)
+        {
             foundWrappedRed = true;
+            redSatMin = p.satMin;
+        }
         if (p.hueMin <= 130 && p.hueMax >= 90)
             foundBlue = true;
         if (p.hueMin <= 15 && p.hueMax >= 15)
+        {
             foundOrange = true;
+            orangeSatMin = p.satMin;
+        }
     }
     assert(foundWrappedRed);
     assert(foundOrange);
     assert(foundBlue);
+    assert(redSatMin > orangeSatMin);
 
     AnalysisConfig config;
     assert(CurveExtractor::extractFromFrame(cv::Mat(), 0, config).isEmpty());
