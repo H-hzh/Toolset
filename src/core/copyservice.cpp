@@ -47,11 +47,19 @@ bool CopyService::buildPlan(const QStringList &rawSources,
             return false;
         }
 
-        if (uniqueSources.contains(normalizedSource)) {
+        if (sourceInfo.isSymLink() && sourceInfo.isDir()) {
+            if (errorMessage != nullptr) {
+                *errorMessage = QStringLiteral("不支持将目录符号链接作为复制源：%1")
+                        .arg(PathUtils::displayPath(normalizedSource));
+            }
+            return false;
+        }
+
+        if (uniqueSources.contains(PathUtils::pathComparisonKey(normalizedSource))) {
             continue;
         }
 
-        uniqueSources.insert(normalizedSource);
+        uniqueSources.insert(PathUtils::pathComparisonKey(normalizedSource));
 
         SourceEntry entry;
         entry.path = normalizedSource;
@@ -72,12 +80,43 @@ bool CopyService::buildPlan(const QStringList &rawSources,
             return false;
         }
 
-        if (uniqueTargets.contains(normalizedTarget)) {
+        const QString targetKey = PathUtils::pathComparisonKey(normalizedTarget);
+        if (uniqueTargets.contains(targetKey)) {
             continue;
         }
 
-        uniqueTargets.insert(normalizedTarget);
+        uniqueTargets.insert(targetKey);
         plan->targetDirectories.append(normalizedTarget);
+    }
+
+    for (const SourceEntry &source : plan->sources) {
+        const QFileInfo sourceInfo(source.path);
+        for (const QString &targetDirectory : plan->targetDirectories) {
+            if (source.isDirectory
+                    && PathUtils::isSameOrChildPath(source.path, targetDirectory)) {
+                if (errorMessage != nullptr) {
+                    *errorMessage = QStringLiteral("目标目录不能与源目录相同或位于源目录内部：%1 -> %2")
+                            .arg(PathUtils::displayPath(source.path),
+                                 PathUtils::displayPath(targetDirectory));
+                }
+                plan->sources.clear();
+                plan->targetDirectories.clear();
+                return false;
+            }
+
+            if (!source.isDirectory) {
+                const QString finalTarget = QDir(targetDirectory).filePath(sourceInfo.fileName());
+                if (PathUtils::pathsEqual(source.path, finalTarget)) {
+                    if (errorMessage != nullptr) {
+                        *errorMessage = QStringLiteral("目标文件与源文件相同，拒绝复制：%1")
+                                .arg(PathUtils::displayPath(source.path));
+                    }
+                    plan->sources.clear();
+                    plan->targetDirectories.clear();
+                    return false;
+                }
+            }
+        }
     }
 
     if (plan->sources.isEmpty() || plan->targetDirectories.isEmpty()) {
