@@ -659,126 +659,156 @@ cv::Mat CurveExtractor::suppressBackground(const cv::Mat &frame, const cv::Rect 
 QList<QPointF> CurveExtractor::traceCurveSubpixel(const cv::Mat &mask, const cv::Rect &chartRegion)
 {
     QList<QPointF> points;
-    double lastY = -1; // 上一列的曲线Y坐标，用于连续性约束
+    if (mask.empty() || mask.type() != CV_8UC1)
+        return points;
 
-    int xStart = std::max(chartRegion.x, 0);
-    int xEnd = std::min(chartRegion.x + chartRegion.width, mask.cols);
+    const cv::Rect bounds(0, 0, mask.cols, mask.rows);
+    const cv::Rect region = chartRegion & bounds;
+    if (region.width <= 0 || region.height <= 0)
+        return points;
 
-    // 逐列扫描
-    for (int x = xStart; x < xEnd; ++x)
+    struct Cluster
     {
-        // 收集当前列中所有ON像素的Y坐标
-        QList<double> onPixels;
-        int yStart = std::max(chartRegion.y, 0);
-        int yEnd = std::min(chartRegion.y + chartRegion.height, mask.rows);
+        double center = 0.0;
+        int size = 0;
+        int firstY = 0;
+        int lastY = 0;
+    };
 
-        for (int y = yStart; y < yEnd; ++y)
+    double lastY = -1.0;
+    double lastSlope = 0.0;
+    int lastX = -1;
+    int missingColumns = 0;
+    const double baseMaxJump = std::max(8.0, region.height * 0.08);
+
+    for (int x = region.x; x < region.x + region.width; ++x)
+    {
+        QList<Cluster> clusters;
+        int runStart = -1;
+        int runLast = -1;
+        double runSum = 0.0;
+        int runCount = 0;
+
+        auto finishRun = [&]()
+        {
+            if (runCount <= 0)
+                return;
+            Cluster cluster;
+            cluster.center = runSum / runCount;
+            cluster.size = runCount;
+            cluster.firstY = runStart;
+            cluster.lastY = runLast;
+            clusters.append(cluster);
+            runStart = -1;
+            runLast = -1;
+            runSum = 0.0;
+            runCount = 0;
+        };
+
+        for (int y = region.y; y < region.y + region.height; ++y)
         {
             if (mask.at<uchar>(y, x) > 0)
             {
-                onPixels.append(static_cast<double>(y));
+                if (runCount == 0)
+                    runStart = y;
+                else if (y - runLast > 2)
+                    finishRun(), runStart = y;
+
+                runLast = y;
+                runSum += y;
+                ++runCount;
+            }
+            else if (runCount > 0 && y - runLast > 2)
+            {
+                finishRun();
             }
         }
+        finishRun();
 
-        if (onPixels.isEmpty())
+        if (clusters.isEmpty())
         {
+            ++missingColumns;
+            if (missingColumns > 3)
+            {
+                lastY = -1.0;
+                lastSlope = 0.0;
+                lastX = -1;
+            }
             continue;
         }
 
-        double bestY = -1;
+        int bestIndex = -1;
+        double bestScore = -1.0;
+        double predictedY = lastY;
+        double maxJump = baseMaxJump;
 
-        if (onPixels.size() == 1)
+        if (lastY >= 0.0 && lastX >= 0)
         {
-            // 只有一个像素，直接使用
-            bestY = onPixels.first();
+            const int dx = x - lastX;
+            predictedY = lastY + lastSlope * dx;
+            maxJump *= 1.0 + std::min(missingColumns, 2);
         }
-        else
-        {
-            // 多个像素：将相邻像素（间距≤2px）聚类为组
-            QList<QPair<double, double>> clusters; // (中心Y, 像素数)
-            int clusterStart = 0;
-            for (int i = 1; i <= onPixels.size(); ++i)
-            {
-                if (i == onPixels.size() || onPixels[i] - onPixels[i - 1] > 2)
-                {
-                    // 聚类结束，计算中心点
-                    double center = 0;
-                    for (int j = clusterStart; j < i; ++j)
-                    {
-                        center += onPixels[j];
-                    }
-                    center /= (i - clusterStart);
-                    clusters.append(qMakePair(center, static_cast<double>(i - clusterStart)));
-                    clusterStart = i;
-                }
-            }
 
-            if (clusters.size() == 1)
+        for (int i = 0; i < clusters.size(); ++i)
+        {
+            const Cluster &cluster = clusters[i];
+            double score;
+            if (lastY >= 0.0 && lastX >= 0)
             {
-                // 只有一组，直接使用
-                bestY = clusters.first().first;
+                const double distance = std::abs(cluster.center - predictedY);
+                // Reject implausible jumps instead of switching to another
+                // similarly colored trace, legend, or grid component.
+                if (distance > maxJump)
+                    continue;
+                score = 1.0 / (1.0 + distance) +
+                        0.02 * std::min(cluster.size, 10);
             }
             else
             {
-                // 多组时，用评分选择最可能属于曲线的组
-                double bestScore = -1;
-                for (const auto &cluster : clusters)
-                {
-                    double score;
-                    if (lastY >= 0)
-                    {
-                        // 有历史位置：综合考虑簇大小和与上一列的距离（连续性约束）
-                        // 距离越近得分越高，避免曲线跳跃
-                        double dist = std::abs(cluster.first - lastY);
-                        score = cluster.second / (1.0 + dist * 0.1);
-                    }
-                    else
-                    {
-                        // 无历史：选择最大的簇（假设曲线是最显著的特征）
-                        score = cluster.second;
-                    }
-                    if (score > bestScore)
-                    {
-                        bestScore = score;
-                        bestY = cluster.first;
-                    }
-                }
+                // With no reliable history, prefer the strongest continuous run.
+                score = static_cast<double>(cluster.size);
             }
-        }
 
-        if (bestY >= 0)
-        {
-            // 亚像素精化：在最佳位置±2像素范围内做加权平均
-            // 权重随距离衰减，使结果精度优于整像素
-            int bestYInt = static_cast<int>(std::round(bestY));
-            if (bestYInt > yStart && bestYInt < yEnd - 1)
+            if (score > bestScore)
             {
-                double sumWeight = 0;
-                double sumY = 0;
-                for (int dy = -2; dy <= 2; ++dy)
-                {
-                    int y = bestYInt + dy;
-                    if (y >= yStart && y < yEnd && mask.at<uchar>(y, x) > 0)
-                    {
-                        double w = 1.0 / (1.0 + std::abs(dy));
-                        sumWeight += w;
-                        sumY += y * w;
-                    }
-                }
-                if (sumWeight > 0)
-                {
-                    bestY = sumY / sumWeight;
-                }
+                bestScore = score;
+                bestIndex = i;
             }
-
-            points.append(QPointF(x, bestY));
-            lastY = bestY; // 记录位置，供下一列使用
         }
+
+        if (bestIndex < 0)
+        {
+            ++missingColumns;
+            if (missingColumns > 3)
+            {
+                lastY = -1.0;
+                lastSlope = 0.0;
+                lastX = -1;
+            }
+            continue;
+        }
+
+        const Cluster &best = clusters[bestIndex];
+        const double bestY = best.center;
+        points.append(QPointF(x, bestY));
+
+        if (lastY >= 0.0 && lastX >= 0 && x > lastX)
+        {
+            const double measuredSlope = (bestY - lastY) / (x - lastX);
+            lastSlope = 0.65 * lastSlope + 0.35 * measuredSlope;
+        }
+        else
+        {
+            lastSlope = 0.0;
+        }
+
+        lastY = bestY;
+        lastX = x;
+        missingColumns = 0;
     }
 
     return points;
 }
-
 /**
  * @brief 从二值掩码中追踪曲线像素位置（委托给亚像素追踪）
  *
