@@ -93,16 +93,19 @@ bool CopyService::buildPlan(const QStringList &rawSources,
     for (const SourceEntry &source : plan->sources) {
         const QFileInfo sourceInfo(source.path);
         for (const QString &targetDirectory : plan->targetDirectories) {
-            if (source.isDirectory
-                    && PathUtils::isSameOrChildPath(source.path, targetDirectory)) {
-                if (errorMessage != nullptr) {
-                    *errorMessage = QStringLiteral("目标目录不能与源目录相同或位于源目录内部：%1 -> %2")
-                            .arg(PathUtils::displayPath(source.path),
-                                 PathUtils::displayPath(targetDirectory));
+            if (source.isDirectory) {
+                const QString finalTarget = QDir(targetDirectory).filePath(sourceInfo.fileName());
+                if (PathUtils::isSameOrChildPath(source.path, targetDirectory)
+                        || PathUtils::isSameOrChildPath(source.path, finalTarget)) {
+                    if (errorMessage != nullptr) {
+                        *errorMessage = QStringLiteral("目标目录不能与源目录相同或位于源目录内部：%1 -> %2")
+                                .arg(PathUtils::displayPath(source.path),
+                                     PathUtils::displayPath(finalTarget));
+                    }
+                    plan->sources.clear();
+                    plan->targetDirectories.clear();
+                    return false;
                 }
-                plan->sources.clear();
-                plan->targetDirectories.clear();
-                return false;
             }
 
             if (!source.isDirectory) {
