@@ -411,41 +411,51 @@ QList<int> CurveAnalyzer::findTurningPoints(const QVector<double> &smoothed,
                                              double minAmplitude)
 {
     QList<int> turningPoints;
-    if (smoothed.size() < 3) return turningPoints;
+    if (smoothed.size() < 3 || xValues.isEmpty())
+        return turningPoints;
 
-    // 计算一阶差分（近似导数）
     QVector<double> derivative(smoothed.size() - 1);
-    for (int i = 0; i < smoothed.size() - 1; ++i) {
+    for (int i = 0; i < smoothed.size() - 1; ++i)
         derivative[i] = smoothed[i + 1] - smoothed[i];
-    }
 
-    // 检测导数符号变化：相邻差分异号即为拐点
-    for (int i = 1; i < derivative.size(); ++i) {
-        if (derivative[i] * derivative[i - 1] < 0) {
-            // 符号变化 → 拐点候选
-            int turningIdx = i;
+    // Ignore zero-slope samples while tracking direction. This detects a
+    // turning point even when the curve has a flat-topped/flat-bottomed plateau.
+    int previousSign = 0;
+    int previousDerivativeIndex = -1;
+    for (int i = 0; i < derivative.size(); ++i)
+    {
+        const double delta = derivative[i];
+        const int sign = (delta > 1e-12) ? 1 : ((delta < -1e-12) ? -1 : 0);
+        if (sign == 0)
+            continue;
 
-            // 检查局部幅度变化是否超过阈值，过滤微小波动
+        if (previousSign != 0 && sign != previousSign)
+        {
+            const int turningIdx = qBound(0,
+                (previousDerivativeIndex + i + 1) / 2,
+                smoothed.size() - 1);
+
             double localMax = smoothed[turningIdx];
             double localMin = smoothed[turningIdx];
-            int searchRange = qMax(3, smoothed.size() / 10);
-
-            int start = qMax(0, turningIdx - searchRange);
-            int end = qMin(smoothed.size() - 1, turningIdx + searchRange);
-
-            for (int j = start; j <= end; ++j) {
-                if (smoothed[j] > localMax) localMax = smoothed[j];
-                if (smoothed[j] < localMin) localMin = smoothed[j];
+            const int searchRange = qMax(3, smoothed.size() / 10);
+            const int start = qMax(0, turningIdx - searchRange);
+            const int end = qMin(smoothed.size() - 1, turningIdx + searchRange);
+            for (int j = start; j <= end; ++j)
+            {
+                localMax = qMax(localMax, smoothed[j]);
+                localMin = qMin(localMin, smoothed[j]);
             }
 
-            if (localMax - localMin >= minAmplitude) {
-                // Smoothing preserves the original sample count and alignment.
-                int origIdx = qMin(turningIdx, xValues.size() - 1);
-                if (turningPoints.isEmpty() || turningPoints.last() != origIdx) {
-                    turningPoints.append(origIdx);
-                }
+            if (localMax - localMin >= minAmplitude)
+            {
+                const int originalIndex = qMin(turningIdx, xValues.size() - 1);
+                if (turningPoints.isEmpty() || turningPoints.last() != originalIndex)
+                    turningPoints.append(originalIndex);
             }
         }
+
+        previousSign = sign;
+        previousDerivativeIndex = i;
     }
 
     return turningPoints;
