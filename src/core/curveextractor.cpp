@@ -671,8 +671,6 @@ QList<QPointF> CurveExtractor::traceCurveSubpixel(const cv::Mat &mask, const cv:
     {
         double center = 0.0;
         int size = 0;
-        int firstY = 0;
-        int lastY = 0;
     };
 
     double lastY = -1.0;
@@ -696,8 +694,6 @@ QList<QPointF> CurveExtractor::traceCurveSubpixel(const cv::Mat &mask, const cv:
             Cluster cluster;
             cluster.center = runSum / runCount;
             cluster.size = runCount;
-            cluster.firstY = runStart;
-            cluster.lastY = runLast;
             clusters.append(cluster);
             runStart = -1;
             runLast = -1;
