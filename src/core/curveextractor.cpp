@@ -26,6 +26,8 @@ QList<CurvePoint> CurveExtractor::extractFromFrame(const cv::Mat &frame,
                                                    const AnalysisConfig &config)
 {
     QList<CurvePoint> points;
+    if (frame.empty())
+        return points;
 
     // 1. 确定图表区域：自动检测坐标轴，或使用整帧
     cv::Rect chartRegion;
