@@ -1194,8 +1194,9 @@ AutoDetectedParams CurveExtractor::autoDetectParams(const cv::Mat &frame, int to
     else
     {
         // Wrapping: expand both ends, keep hMin > hMax to indicate wrap
-        params.hueMin = (hDetectedMin + hMargin) % 180;
-        params.hueMax = (hDetectedMax - hMargin + 180) % 180;
+        // Expand both ends along the circular hue axis.
+        params.hueMin = (hDetectedMin - hMargin + 180) % 180;
+        params.hueMax = (hDetectedMax + hMargin) % 180;
     }
     params.satMin = std::max(0, sMin - sMargin);
     params.valMin = std::max(0, vMin - 20);
