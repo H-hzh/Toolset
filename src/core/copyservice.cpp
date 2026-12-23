@@ -56,14 +56,6 @@ bool CopyService::buildPlan(const QStringList &rawSources,
             return false;
         }
 
-        if (sourceInfo.isSymLink() && sourceInfo.isDir()) {
-            if (errorMessage != nullptr) {
-                *errorMessage = QStringLiteral("不支持将目录符号链接作为复制源：%1")
-                        .arg(PathUtils::displayPath(normalizedSource));
-            }
-            return false;
-        }
-
         if (uniqueSources.contains(PathUtils::pathComparisonKey(normalizedSource))) {
             continue;
         }
