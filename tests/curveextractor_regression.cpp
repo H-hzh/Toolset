@@ -52,6 +52,7 @@ int main(int argc, char **argv)
     assert(foundBlue);
 
     AnalysisConfig config;
+    assert(CurveExtractor::extractFromFrame(cv::Mat(), 0, config).isEmpty());
     config.xMin = 0.0;
     config.xMax = 10.0;
     config.yMin = -5.0;
