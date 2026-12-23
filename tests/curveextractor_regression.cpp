@@ -58,6 +58,14 @@ int main(int argc, char **argv)
     config.yMin = -5.0;
     config.yMax = 5.0;
 
+    const cv::Rect chart(10, 20, 101, 51);
+    const CurvePoint topLeft = CurveExtractor::mapPixelToData(10.0, 20.0, chart, config);
+    const CurvePoint bottomRight = CurveExtractor::mapPixelToData(110.0, 70.0, chart, config);
+    assert(std::abs(topLeft.xValue - config.xMin) < 1e-9);
+    assert(std::abs(topLeft.yValue - config.yMax) < 1e-9);
+    assert(std::abs(bottomRight.xValue - config.xMax) < 1e-9);
+    assert(std::abs(bottomRight.yValue - config.yMin) < 1e-9);
+
     const CurvePoint invalid = CurveExtractor::mapPixelToData(
         10.0, 10.0, cv::Rect(0, 0, 0, 0), config);
     assert(std::isfinite(invalid.xValue));
