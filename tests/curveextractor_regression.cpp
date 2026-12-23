@@ -14,6 +14,8 @@ static cv::Mat makeHueBoundaryAndBlueCurves()
     cv::Mat hsv(240, 320, CV_8UC3, cv::Scalar(0, 0, 255));
     cv::line(hsv, cv::Point(25, 70), cv::Point(155, 70), cv::Scalar(179, 230, 220), 5);
     cv::line(hsv, cv::Point(155, 70), cv::Point(295, 70), cv::Scalar(0, 230, 220), 5);
+    // A nearby orange hue must not be merged into the red seam-crossing trace.
+    cv::line(hsv, cv::Point(25, 115), cv::Point(295, 115), cv::Scalar(15, 230, 220), 5);
     cv::line(hsv, cv::Point(25, 160), cv::Point(295, 160), cv::Scalar(110, 230, 220), 5);
 
     cv::Mat bgr;
@@ -29,10 +31,11 @@ int main(int argc, char **argv)
     const QList<AutoDetectedParams> detected =
         CurveExtractor::autoDetectMultiParams(frame, 400, false);
 
-    // The red trace crosses the hue seam but must remain one curve; the blue
-    // trace must remain a second, distinct curve (not two red fragments).
-    assert(detected.size() == 2);
+    // The red trace crosses the hue seam but must remain one curve; nearby
+    // orange and blue traces must remain distinct.
+    assert(detected.size() == 3);
     bool foundWrappedRed = false;
+    bool foundOrange = false;
     bool foundBlue = false;
     for (const AutoDetectedParams &p : detected)
     {
@@ -41,8 +44,11 @@ int main(int argc, char **argv)
             foundWrappedRed = true;
         if (p.hueMin <= 130 && p.hueMax >= 90)
             foundBlue = true;
+        if (p.hueMin <= 15 && p.hueMax >= 15)
+            foundOrange = true;
     }
     assert(foundWrappedRed);
+    assert(foundOrange);
     assert(foundBlue);
 
     AnalysisConfig config;
