@@ -201,9 +201,9 @@ QVector<double> CurveAnalyzer::movingAverage(const QVector<double> &values, int 
 }
 
 /**
- * @brief Savitzky-Golay 平滑的简化实现
+ * @brief 二阶局部多项式 Savitzky-Golay 平滑
  *
- * 使用二次加权近似代替精确多项式拟合，窗口大小自动调整为不小于 5 的奇数。
+ * 使用最小二乘拟合局部二次多项式，短序列自动缩小窗口并保持输出长度。
  *
  * @param values      输入数据序列
  * @param windowSize  平滑窗口大小
