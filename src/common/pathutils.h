@@ -20,11 +20,38 @@ enum class CopyResult {
 
 inline QString normalizePath(const QString &path)
 {
-    const QFileInfo info(path);
-    const QString canonicalPath = info.canonicalFilePath();
-    const QString resolved = canonicalPath.isEmpty()
-            ? info.absoluteFilePath()
-            : canonicalPath;
+    const QFileInfo originalInfo(path);
+    const QString canonicalPath = originalInfo.canonicalFilePath();
+    if (!canonicalPath.isEmpty()) {
+        return QDir::fromNativeSeparators(QDir::cleanPath(canonicalPath));
+    }
+
+    // For a not-yet-created destination, canonicalize the nearest existing
+    // ancestor. This resolves symlinked parent directories before containment
+    // checks, instead of comparing an unresolved lexical path.
+    QString probe = QDir::cleanPath(originalInfo.absoluteFilePath());
+    QStringList suffix;
+    while (!QFileInfo(probe).exists() && !QFileInfo(probe).isSymLink()) {
+        const QFileInfo probeInfo(probe);
+        const QString component = probeInfo.fileName();
+        const QString parent = probeInfo.dir().absolutePath();
+        if (parent == probe || component.isEmpty()) {
+            break;
+        }
+        suffix.prepend(component);
+        probe = parent;
+    }
+
+    QString resolvedAncestor = QFileInfo(probe).canonicalFilePath();
+    if (resolvedAncestor.isEmpty()) {
+        resolvedAncestor = probe;
+    }
+
+    QString resolved = QDir::cleanPath(resolvedAncestor);
+    for (const QString &component : suffix) {
+        resolved = QDir(resolved).filePath(component);
+    }
+
     return QDir::fromNativeSeparators(QDir::cleanPath(resolved));
 }
 
