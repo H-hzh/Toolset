@@ -1654,9 +1654,11 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
         const int outHMax = pr.wraps ? (pr.hMax + hMargin) % 180
                                      : std::min(179, pr.hMax + hMargin);
 
-        // Narrow range for S/V statistics: circular distance <= 30 bins around peak.
+        // Keep S/V statistics local to this peak. A fixed ±30-bin window
+        // contaminates nearby colors (for example red and orange) with each
+        // other's saturation/brightness values.
+        const int statRadius = std::min(30, std::max(5, hSpan / 2 + 3));
 
-        // Collect S/V values from pixels in the narrow stat range
         std::vector<int> sValues, vValues;
         for (int y = innerRegion.y; y < yEnd; y += step)
         {
@@ -1670,7 +1672,7 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
 
                 const int hueDistance = std::min(std::abs(h - pr.peakBin),
                                                  180 - std::abs(h - pr.peakBin));
-                if (hueDistance <= 30)
+                if (hueDistance <= statRadius)
                 {
                     sValues.push_back(s);
                     vValues.push_back(v);
