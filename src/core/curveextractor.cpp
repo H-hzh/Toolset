@@ -129,8 +129,18 @@ QList<QList<CurvePoint>> CurveExtractor::extractMultiCurvesFromFrame(
  */
 bool CurveExtractor::detectChartRegion(const cv::Mat &frame, cv::Rect &chartRegion)
 {
+    if (frame.empty() || (frame.channels() != 1 && frame.channels() != 3 && frame.channels() != 4))
+    {
+        return false;
+    }
+
     cv::Mat gray;
-    cv::cvtColor(frame, gray, cv::COLOR_BGR2GRAY);
+    if (frame.channels() == 1)
+        gray = frame;
+    else if (frame.channels() == 4)
+        cv::cvtColor(frame, gray, cv::COLOR_BGRA2GRAY);
+    else
+        cv::cvtColor(frame, gray, cv::COLOR_BGR2GRAY);
 
     // 自适应二值化，对光照不均匀的图表更鲁棒
     cv::Mat binary;
@@ -208,13 +218,16 @@ bool CurveExtractor::detectChartRegion(const cv::Mat &frame, cv::Rect &chartRegi
     // 两条线都找到 → 以交点为基准确定图表区域（留5px边距）
     if (bestHorizontalY > 0 && bestVerticalX > 0)
     {
-        int margin = 5;
-        chartRegion = cv::Rect(
-            bestVerticalX + margin,
-            margin,
-            frame.cols - bestVerticalX - margin * 2,
-            bestHorizontalY - margin * 2);
-        return chartRegion.width > 50 && chartRegion.height > 50;
+        const int margin = 5;
+        const int left = std::max(0, bestVerticalX + margin);
+        const int top = 0;
+        const int right = std::min(frame.cols, frame.cols - margin);
+        const int bottom = std::min(frame.rows, bestHorizontalY - margin);
+        if (right - left > 50 && bottom - top > 50)
+        {
+            chartRegion = cv::Rect(left, top, right - left, bottom - top);
+            return true;
+        }
     }
 
     // 备选方案：形态学失败时，用Canny边缘 + Hough直线检测
@@ -924,8 +937,18 @@ CurvePoint CurveExtractor::mapPixelToData(double pixelX, double pixelY,
                                           const AnalysisConfig &config)
 {
     CurvePoint point;
-    double xRange = config.xMax - config.xMin;
-    double yRange = config.yMax - config.yMin;
+    const double xRange = config.xMax - config.xMin;
+    const double yRange = config.yMax - config.yMin;
+
+    // Invalid geometry or degenerate data ranges must not produce NaN/Inf.
+    if (chartRegion.width <= 0 || chartRegion.height <= 0 ||
+        !std::isfinite(pixelX) || !std::isfinite(pixelY) ||
+        !std::isfinite(xRange) || !std::isfinite(yRange))
+    {
+        point.xValue = config.xMin;
+        point.yValue = config.yMin;
+        return point;
+    }
 
     // X: 像素偏移 / 图表宽度 * 数据范围 + 数据最小值
     point.xValue = config.xMin + (pixelX - chartRegion.x) / chartRegion.width * xRange;
@@ -1046,49 +1069,34 @@ AutoDetectedParams CurveExtractor::autoDetectParams(const cv::Mat &frame, int to
     cv::Mat labels, stats, centroids;
     int nLabels = cv::connectedComponentsWithStats(cleanMask, labels, stats, centroids, 8);
 
-    // 收集有效连通域（过滤小面积和近方形的文字区域）
-    // 同时用最大连通域的像素重新统计色相直方图
-    int maxArea = 0;
-    int maxLabel = -1;
+    // 保留所有满足形状约束的连通域，而不是只保留最大连通域。
+    // 多条曲线、遮挡后断裂的曲线通常会形成多个独立连通域；
+    // 只取最大域会让较短/较小的真实曲线在自动识别阶段直接丢失。
     for (int i = 1; i < nLabels; ++i)
     {
-        int area = stats.at<int>(i, cv::CC_STAT_AREA);
-        int w = stats.at<int>(i, cv::CC_STAT_WIDTH);
-        int h = stats.at<int>(i, cv::CC_STAT_HEIGHT);
-        // 过滤小面积噪点
+        const int area = stats.at<int>(i, cv::CC_STAT_AREA);
+        const int w = stats.at<int>(i, cv::CC_STAT_WIDTH);
+        const int h = stats.at<int>(i, cv::CC_STAT_HEIGHT);
         if (area < 10)
         {
             cleanMask.setTo(0, labels == i);
             continue;
         }
-        // 过滤近方形区域（文字/图例通常宽高比接近1，曲线是长条形）
-        double aspect = (w > 0 && h > 0) ? static_cast<double>(std::max(w, h)) / std::min(w, h) : 1.0;
+        const double aspect = (w > 0 && h > 0)
+                                  ? static_cast<double>(std::max(w, h)) / std::min(w, h)
+                                  : 1.0;
         if (area < 50 && aspect < 2.0)
-        {
             cleanMask.setTo(0, labels == i);
-            continue;
-        }
-        if (area > maxArea)
-        {
-            maxArea = area;
-            maxLabel = i;
-        }
     }
 
-    // 用最大连通域的像素重新构建色相直方图，提高主色检测精度
-    if (maxLabel > 0)
+    // 从全部有效连通域重建色相直方图，避免短曲线/断裂曲线被最大域策略丢弃。
+    memset(hueHist, 0, sizeof(hueHist));
+    for (int y = innerRegion.y; y < yEnd; y += step)
     {
-        memset(hueHist, 0, sizeof(hueHist));
-        for (int y = innerRegion.y; y < yEnd; y += step)
+        for (int x = innerRegion.x; x < xEnd; x += step)
         {
-            for (int x = innerRegion.x; x < xEnd; x += step)
-            {
-                if (labels.at<int>(y, x) == maxLabel)
-                {
-                    int h = hsv.at<cv::Vec3b>(y, x)[0];
-                    hueHist[h]++;
-                }
-            }
+            if (cleanMask.at<uchar>(y, x) > 0)
+                ++hueHist[hsv.at<cv::Vec3b>(y, x)[0]];
         }
     }
 
@@ -1454,19 +1462,24 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
     {
         if (smoothed[i] < peakThreshold)
             continue;
-        // Check if it's a local maximum (compare with neighbors in a window of 5)
+        // Plateau-aware circular local maximum detection.
+        // A hue peak may straddle bins 179/0; strict comparison against both
+        // neighbors rejects that legitimate plateau and can miss red curves.
         bool isMax = true;
+        bool hasLowerNeighbor = false;
         for (int d = 1; d <= 5; ++d)
         {
-            int left = smoothed[(i - d + 180) % 180];
-            int right = smoothed[(i + d) % 180];
-            if (left >= smoothed[i] || right >= smoothed[i])
+            const int left = smoothed[(i - d + 180) % 180];
+            const int right = smoothed[(i + d) % 180];
+            if (left > smoothed[i] || right > smoothed[i])
             {
                 isMax = false;
                 break;
             }
+            if (left < smoothed[i] || right < smoothed[i])
+                hasLowerNeighbor = true;
         }
-        if (!isMax)
+        if (!isMax || !hasLowerNeighbor)
             continue;
 
         // Check min distance from existing peaks, remove weaker conflicts
@@ -1549,9 +1562,10 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
         int span = 179 - r.hMin + r.hMax + 1;
         if (span <= 150)
         {
-            // Small wrapping range, keep as-is but treat as non-wrapping segments
-            nonWrapping.append({r.hMin, 179, r.peakBin, false});
-            nonWrapping.append({0, r.hMax, r.peakBin, false});
+            // Preserve a hue range crossing 179 -> 0 as ONE curve.
+            // Splitting it into two linear intervals produced duplicate curves
+            // for a single red/orange trace.
+            nonWrapping.append(r);
             continue;
         }
         // Find the global minimum in the wrapping range to split
@@ -1601,14 +1615,14 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
     for (const PeakRange &pr : allRanges)
     {
         // Output H range: use the detected range with a small margin
-        int hSpan = pr.hMax - pr.hMin;
-        int hMargin = std::max(3, std::min(hSpan / 4, 15));
-        int outHMin = std::max(0, pr.hMin - hMargin);
-        int outHMax = std::min(179, pr.hMax + hMargin);
+        const int hSpan = pr.wraps ? (180 - pr.hMin + pr.hMax) : (pr.hMax - pr.hMin);
+        const int hMargin = std::max(3, std::min(hSpan / 4, 15));
+        const int outHMin = pr.wraps ? (pr.hMin - hMargin + 180) % 180
+                                     : std::max(0, pr.hMin - hMargin);
+        const int outHMax = pr.wraps ? (pr.hMax + hMargin) % 180
+                                     : std::min(179, pr.hMax + hMargin);
 
-        // Narrow range for S/V statistics: ±30 bins around peak
-        int statHMin = std::max(0, pr.peakBin - 30);
-        int statHMax = std::min(179, pr.peakBin + 30);
+        // Narrow range for S/V statistics: circular distance <= 30 bins around peak.
 
         // Collect S/V values from pixels in the narrow stat range
         std::vector<int> sValues, vValues;
@@ -1622,7 +1636,9 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
                 int s = hsv.at<cv::Vec3b>(y, x)[1];
                 int v = hsv.at<cv::Vec3b>(y, x)[2];
 
-                if (h >= statHMin && h <= statHMax)
+                const int hueDistance = std::min(std::abs(h - pr.peakBin),
+                                                 180 - std::abs(h - pr.peakBin));
+                if (hueDistance <= 30)
                 {
                     sValues.push_back(s);
                     vValues.push_back(v);
