@@ -456,7 +456,7 @@ QString AIExtractor::buildPrompt(const AnalysisConfig &config) const
         "用户指定的坐标范围为 X=[%1, %2]，Y=[%3, %4]，请严格按此范围映射像素位置。"
         "沿X轴从小到大排序，尽量均匀采样，最多返回2000个点；无法可靠判断的点不要猜测或填0。"
         "只返回JSON数组，每个元素必须包含数值型x和y字段，不要输出解释或Markdown。"
-        "格式示例:[{\\"x\\":1,\\"y\\":2}]")
+        "格式示例:[{\"x\":1,\"y\":2}]")
         .arg(config.xMin, 0, 'g', 12)
         .arg(config.xMax, 0, 'g', 12)
         .arg(config.yMin, 0, 'g', 12)
