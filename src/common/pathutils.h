@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 
 #include "../core/copyplan.h"
 
@@ -21,11 +22,42 @@ inline QString normalizePath(const QString &path)
 {
     const QFileInfo info(path);
     const QString canonicalPath = info.canonicalFilePath();
-    if (!canonicalPath.isEmpty()) {
-        return QDir::fromNativeSeparators(canonicalPath);
+    const QString resolved = canonicalPath.isEmpty()
+            ? info.absoluteFilePath()
+            : canonicalPath;
+    return QDir::fromNativeSeparators(QDir::cleanPath(resolved));
+}
+
+inline QString pathComparisonKey(const QString &path)
+{
+    const QString normalized = normalizePath(path);
+#ifdef Q_OS_WIN
+    return normalized.toCaseFolded();
+#else
+    return normalized;
+#endif
+}
+
+inline bool pathsEqual(const QString &left, const QString &right)
+{
+    return pathComparisonKey(left) == pathComparisonKey(right);
+}
+
+// Returns true when candidate is the same path as parent or is below it.
+inline bool isSameOrChildPath(const QString &parent, const QString &candidate)
+{
+    const QString parentKey = pathComparisonKey(parent);
+    const QString candidateKey = pathComparisonKey(candidate);
+
+    if (candidateKey == parentKey) {
+        return true;
     }
 
-    return QDir::fromNativeSeparators(info.absoluteFilePath());
+    QString prefix = parentKey;
+    if (!prefix.endsWith(QLatin1Char('/'))) {
+        prefix.append(QLatin1Char('/'));
+    }
+    return candidateKey.startsWith(prefix);
 }
 
 inline QString displayPath(const QString &path)
@@ -71,16 +103,16 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
     return false;
 }
 
-    inline CopyResult copyFileWithStrategy(const QString &sourceFilePath,
-                                           QString targetFilePath,
-                                           ConflictStrategy strategy,
-                                           QString *detailMessage,
-                                           const std::function<bool()> &continueCheck = nullptr)
+inline CopyResult copyFileWithStrategy(const QString &sourceFilePath,
+                                       QString targetFilePath,
+                                       ConflictStrategy strategy,
+                                       QString *detailMessage,
+                                       const std::function<bool()> &continueCheck = nullptr)
 {
     const QFileInfo sourceInfo(sourceFilePath);
     if (!sourceInfo.exists() || !sourceInfo.isFile()) {
         if (detailMessage != nullptr) {
-            *detailMessage = QStringLiteral("源文件不存在：%1").arg(displayPath(sourceFilePath));
+            *detailMessage = QStringLiteral("源文件不存在或不是普通文件：%1").arg(displayPath(sourceFilePath));
         }
         return CopyResult::Failed;
     }
@@ -109,7 +141,14 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
         return CopyResult::Failed;
     }
 
-    if (QFile::exists(targetFilePath)) {
+    if (pathsEqual(sourceFilePath, targetFilePath)) {
+        if (detailMessage != nullptr) {
+            *detailMessage = QStringLiteral("拒绝将文件复制到自身：%1").arg(displayPath(sourceFilePath));
+        }
+        return CopyResult::Failed;
+    }
+
+    if (QFileInfo::exists(targetFilePath)) {
         if (strategy == ConflictStrategy::Skip) {
             if (detailMessage != nullptr) {
                 *detailMessage = QStringLiteral("已跳过已存在文件：%1").arg(displayPath(targetFilePath));
@@ -119,14 +158,11 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
 
         if (strategy == ConflictStrategy::Rename) {
             targetFilePath = uniquePathVariant(targetFilePath, false);
-        } else if (!QFile::remove(targetFilePath)) {
-            if (detailMessage != nullptr) {
-                *detailMessage = QStringLiteral("无法覆盖目标文件：%1").arg(displayPath(targetFilePath));
-            }
-            return CopyResult::Failed;
         }
     }
 
+    // Open the source before creating the transactional destination. QSaveFile
+    // keeps an existing destination intact until commit() succeeds.
     QFile source(sourceFilePath);
     if (!source.open(QIODevice::ReadOnly)) {
         if (detailMessage != nullptr) {
@@ -135,10 +171,11 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
         return CopyResult::Failed;
     }
 
-    QFile target(targetFilePath);
+    QSaveFile target(targetFilePath);
+    target.setDirectWriteFallback(false);
     if (!target.open(QIODevice::WriteOnly)) {
         if (detailMessage != nullptr) {
-            *detailMessage = QStringLiteral("无法创建目标文件：%1").arg(displayPath(targetFilePath));
+            *detailMessage = QStringLiteral("无法创建临时目标文件：%1").arg(displayPath(targetFilePath));
         }
         return CopyResult::Failed;
     }
@@ -146,60 +183,68 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
     const qint64 bufferSize = 64 * 1024;
     while (!source.atEnd()) {
         if (continueCheck && !continueCheck()) {
-            source.close();
-            target.close();
-            target.remove();
+            target.cancelWriting();
             if (detailMessage != nullptr) {
-                *detailMessage = QStringLiteral("任务已取消。");
+                *detailMessage = QStringLiteral("任务已取消，原目标文件未改变。");
             }
             return CopyResult::Cancelled;
         }
 
         const QByteArray chunk = source.read(bufferSize);
-        if (chunk.isEmpty() && !source.atEnd()) {
+        if (chunk.isEmpty() && source.error() != QFile::NoError) {
+            target.cancelWriting();
             if (detailMessage != nullptr) {
                 *detailMessage = QStringLiteral("读取源文件失败：%1").arg(displayPath(sourceFilePath));
             }
-            target.close();
-            target.remove();
             return CopyResult::Failed;
         }
 
-        qint64 written = target.write(chunk);
-        if (written != chunk.size()) {
+        if (!chunk.isEmpty() && target.write(chunk) != chunk.size()) {
+            target.cancelWriting();
             if (detailMessage != nullptr) {
                 *detailMessage = QStringLiteral("写入目标文件失败：%1").arg(displayPath(targetFilePath));
             }
-            target.close();
-            target.remove();
             return CopyResult::Failed;
         }
     }
 
-    if (!target.flush()) {
+    if (!source.atEnd() && source.error() != QFile::NoError) {
+        target.cancelWriting();
         if (detailMessage != nullptr) {
-            *detailMessage = QStringLiteral("无法保存目标文件：%1").arg(displayPath(targetFilePath));
+            *detailMessage = QStringLiteral("读取源文件失败：%1").arg(displayPath(sourceFilePath));
         }
-        target.close();
-        target.remove();
+        return CopyResult::Failed;
+    }
+
+    if (continueCheck && !continueCheck()) {
+        target.cancelWriting();
+        if (detailMessage != nullptr) {
+            *detailMessage = QStringLiteral("任务已取消，原目标文件未改变。");
+        }
+        return CopyResult::Cancelled;
+    }
+
+    if (!target.commit()) {
+        if (detailMessage != nullptr) {
+            *detailMessage = QStringLiteral("提交目标文件失败：%1（%2）")
+                    .arg(displayPath(targetFilePath), target.errorString());
+        }
         return CopyResult::Failed;
     }
 
     if (detailMessage != nullptr) {
-        *detailMessage = sourceFilePath == targetFilePath
-                ? QStringLiteral("完成：%1").arg(displayPath(targetFilePath))
-                : QStringLiteral("完成：%1 -> %2")
-                      .arg(displayPath(sourceFilePath), displayPath(targetFilePath));
+        *detailMessage = QStringLiteral("完成：%1 -> %2")
+                .arg(displayPath(sourceFilePath), displayPath(targetFilePath));
     }
 
     return CopyResult::Success;
 }
 
-    inline CopyResult copyDirectoryRecursively(const QString &sourceDirectoryPath,
-                                               QString targetDirectoryPath,
-                                               ConflictStrategy strategy,
-                                               QString *detailMessage,
-                                               const std::function<bool()> &continueCheck = nullptr)
+inline CopyResult copyDirectoryRecursively(const QString &sourceDirectoryPath,
+                                           QString targetDirectoryPath,
+                                           ConflictStrategy strategy,
+                                           QString *detailMessage,
+                                           const std::function<bool()> &continueCheck = nullptr)
 {
     if (continueCheck && !continueCheck()) {
         if (detailMessage != nullptr) {
@@ -208,16 +253,26 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
         return CopyResult::Cancelled;
     }
 
+    const QFileInfo sourceInfo(sourceDirectoryPath);
     const QDir sourceDirectory(sourceDirectoryPath);
-    if (!sourceDirectory.exists()) {
+    if (!sourceInfo.exists() || !sourceInfo.isDir() || sourceInfo.isSymLink()) {
         if (detailMessage != nullptr) {
-            *detailMessage = QStringLiteral("源目录不存在：%1").arg(displayPath(sourceDirectoryPath));
+            *detailMessage = QStringLiteral("源目录不存在、不是目录或为符号链接：%1")
+                    .arg(displayPath(sourceDirectoryPath));
+        }
+        return CopyResult::Failed;
+    }
+
+    if (isSameOrChildPath(sourceDirectoryPath, targetDirectoryPath)) {
+        if (detailMessage != nullptr) {
+            *detailMessage = QStringLiteral("拒绝将目录复制到自身或其子目录：%1 -> %2")
+                    .arg(displayPath(sourceDirectoryPath), displayPath(targetDirectoryPath));
         }
         return CopyResult::Failed;
     }
 
     const QFileInfo targetInfo(targetDirectoryPath);
-    if (targetInfo.exists() && targetInfo.isFile()) {
+    if (targetInfo.exists() && !targetInfo.isDir()) {
         if (detailMessage != nullptr) {
             *detailMessage = QStringLiteral("目标路径被文件占用：%1").arg(displayPath(targetDirectoryPath));
         }
@@ -231,7 +286,6 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
             }
             return CopyResult::Skipped;
         }
-
         if (strategy == ConflictStrategy::Rename) {
             targetDirectoryPath = uniquePathVariant(targetDirectoryPath, true);
         }
@@ -249,7 +303,9 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
         QDir::NoDotAndDotDot | QDir::AllEntries,
         QDir::DirsFirst | QDir::Name);
 
-    QStringList subMessages;
+    QStringList failures;
+    QStringList notes;
+    bool skipped = false;
 
     for (const QFileInfo &entry : entries) {
         if (continueCheck && !continueCheck()) {
@@ -259,57 +315,55 @@ inline bool ensureDirectory(const QString &directoryPath, QString *errorMessage)
             return CopyResult::Cancelled;
         }
 
-        const QString targetPath = QDir(targetDirectoryPath).filePath(entry.fileName());
-
-        if (entry.isDir()) {
-            QString nestedMessage;
-            const CopyResult result = copyDirectoryRecursively(entry.absoluteFilePath(), targetPath, strategy, &nestedMessage, continueCheck);
-            if (result == CopyResult::Failed) {
-                if (detailMessage != nullptr) {
-                    *detailMessage = nestedMessage;
-                }
-                return CopyResult::Failed;
-            }
-            if (result == CopyResult::Cancelled) {
-                if (detailMessage != nullptr) {
-                    *detailMessage = nestedMessage;
-                }
-                return CopyResult::Cancelled;
-            }
-            if (!nestedMessage.isEmpty()) {
-                subMessages.append(nestedMessage);
-            }
+        if (entry.isSymLink()) {
+            skipped = true;
+            notes.append(QStringLiteral("已跳过符号链接：%1").arg(displayPath(entry.absoluteFilePath())));
             continue;
         }
 
-        QString fileMessage;
-        const CopyResult result = copyFileWithStrategy(entry.absoluteFilePath(), targetPath, strategy, &fileMessage, continueCheck);
-        if (result == CopyResult::Failed) {
-            if (detailMessage != nullptr) {
-                *detailMessage = fileMessage;
-            }
-            return CopyResult::Failed;
+        const QString targetPath = QDir(targetDirectoryPath).filePath(entry.fileName());
+        QString itemMessage;
+        CopyResult result;
+
+        if (entry.isDir()) {
+            result = copyDirectoryRecursively(entry.absoluteFilePath(), targetPath,
+                                              strategy, &itemMessage, continueCheck);
+        } else {
+            result = copyFileWithStrategy(entry.absoluteFilePath(), targetPath,
+                                          strategy, &itemMessage, continueCheck);
         }
+
         if (result == CopyResult::Cancelled) {
             if (detailMessage != nullptr) {
-                *detailMessage = fileMessage;
+                *detailMessage = itemMessage;
             }
             return CopyResult::Cancelled;
         }
-        if (!fileMessage.isEmpty()) {
-            subMessages.append(fileMessage);
+        if (result == CopyResult::Failed) {
+            failures.append(itemMessage);
+        } else if (result == CopyResult::Skipped) {
+            skipped = true;
+        }
+        if (!itemMessage.isEmpty()) {
+            notes.append(itemMessage);
         }
     }
 
     if (detailMessage != nullptr) {
-        if (subMessages.isEmpty()) {
-            *detailMessage = QStringLiteral("完成：%1").arg(displayPath(targetDirectoryPath));
+        if (!failures.isEmpty()) {
+            *detailMessage = QStringLiteral("目录复制部分失败（%1 项）：\n%2")
+                    .arg(failures.size()).arg(failures.join(QLatin1Char('\n')));
+        } else if (!notes.isEmpty()) {
+            *detailMessage = notes.join(QLatin1Char('\n'));
         } else {
-            *detailMessage = subMessages.last();
+            *detailMessage = QStringLiteral("完成：%1").arg(displayPath(targetDirectoryPath));
         }
     }
 
-    return CopyResult::Success;
+    if (!failures.isEmpty()) {
+        return CopyResult::Failed;
+    }
+    return skipped ? CopyResult::Skipped : CopyResult::Success;
 }
 
 } // namespace PathUtils
