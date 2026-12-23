@@ -1,0 +1,42 @@
+name: Copy safety tests
+
+on:
+  push:
+    branches:
+      - main
+      - fix/copy-data-safety
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  qt512-mingw:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt 5.12.10 and MinGW
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.12.10'
+          host: windows
+          target: desktop
+          arch: win64_mingw73
+
+      - name: Build and run copy safety tests
+        shell: pwsh
+        run: |
+          Set-Location tests
+          qmake tests.pro CONFIG+=release
+          mingw32-make
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\release\tst_copy_safety.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build application
+        shell: pwsh
+        run: |
+          qmake Toolset.pro CONFIG+=release
+          mingw32-make
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
