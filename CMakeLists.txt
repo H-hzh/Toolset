@@ -103,7 +103,6 @@ if(USE_OPENCV)
     target_include_directories(${PROJECT_NAME} PRIVATE ${OpenCV_INCLUDE_DIRS})
 
     # Synthetic regression tests for HSV seam handling and invalid coordinate geometry.
-    include(CTest)
     if(BUILD_TESTING)
         add_executable(CurveExtractorRegressionTests
             tests/curveextractor_regression.cpp
