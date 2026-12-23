@@ -978,10 +978,13 @@ CurvePoint CurveExtractor::mapPixelToData(double pixelX, double pixelY,
         return point;
     }
 
-    // X: 像素偏移 / 图表宽度 * 数据范围 + 数据最小值
-    point.xValue = config.xMin + (pixelX - chartRegion.x) / chartRegion.width * xRange;
-    // Y: 反向映射（像素向下增大，数据向上增大）
-    point.yValue = config.yMax - (pixelY - chartRegion.y) / chartRegion.height * yRange;
+    // Pixel coordinates are inclusive: the first and last pixels represent
+    // the configured axis endpoints, hence width-1 / height-1 denominators.
+    const double pixelWidth = std::max(1, chartRegion.width - 1);
+    const double pixelHeight = std::max(1, chartRegion.height - 1);
+    point.xValue = config.xMin + (pixelX - chartRegion.x) / pixelWidth * xRange;
+    // Y is inverted because image coordinates increase downward.
+    point.yValue = config.yMax - (pixelY - chartRegion.y) / pixelHeight * yRange;
 
     return point;
 }
