@@ -1642,8 +1642,7 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
     std::sort(allRanges.begin(), allRanges.end(), [](const PeakRange &a, const PeakRange &b)
               { return a.peakBin < b.peakBin; });
 
-    // Second pass: compute per-curve S/V statistics and build results
-    // Use ±30 bins around peak for S/V stats to avoid cross-contamination
+    // Second pass: compute per-curve S/V statistics and build results.
     for (const PeakRange &pr : allRanges)
     {
         // Output H range: use the detected range with a small margin
