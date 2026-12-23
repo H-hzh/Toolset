@@ -36,6 +36,15 @@ bool CopyService::buildPlan(const QStringList &rawSources,
 
     QSet<QString> uniqueSources;
     for (const QString &rawSource : rawSources) {
+        const QFileInfo rawSourceInfo(rawSource);
+        if (rawSourceInfo.isSymLink() && rawSourceInfo.isDir()) {
+            if (errorMessage != nullptr) {
+                *errorMessage = QStringLiteral("不支持将目录符号链接作为复制源：%1")
+                        .arg(PathUtils::displayPath(rawSource));
+            }
+            return false;
+        }
+
         const QString normalizedSource = PathUtils::normalizePath(rawSource);
         const QFileInfo sourceInfo(normalizedSource);
 
