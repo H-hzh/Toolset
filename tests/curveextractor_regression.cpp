@@ -28,6 +28,16 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
 
     const cv::Mat frame = makeHueBoundaryAndBlueCurves();
+
+    cv::Mat redHsv(180, 300, CV_8UC3, cv::Scalar(0, 0, 255));
+    cv::line(redHsv, cv::Point(20, 90), cv::Point(145, 90), cv::Scalar(179, 230, 220), 5);
+    cv::line(redHsv, cv::Point(145, 90), cv::Point(280, 90), cv::Scalar(0, 230, 220), 5);
+    cv::Mat redBgr;
+    cv::cvtColor(redHsv, redBgr, cv::COLOR_HSV2BGR);
+    const AutoDetectedParams singleRed = CurveExtractor::autoDetectParams(redBgr, 400, false);
+    assert(singleRed.valid);
+    assert(singleRed.hueMin > singleRed.hueMax);
+
     const QList<AutoDetectedParams> detected =
         CurveExtractor::autoDetectMultiParams(frame, 400, false);
 
