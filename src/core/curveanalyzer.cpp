@@ -136,10 +136,19 @@ PeriodicityResult CurveAnalyzer::analyzePeriodicity(const QList<CurvePoint> &poi
         detrended[i] = yValues[i] - (slope * xValues[i] + intercept);
     }
 
-    // Smooth the detrended signal for better peak detection
-    QVector<double> smoothed = savitzkyGolaySmooth(detrended, 5);
+    // Bound the quadratic autocorrelation cost for long extracted traces.
+    // Keep a uniform stride and convert the detected lag back to source samples.
+    const int maxAcfSamples = 4096;
+    const int sampleStride = qMax(1, (detrended.size() + maxAcfSamples - 1) / maxAcfSamples);
+    QVector<double> periodicitySamples;
+    periodicitySamples.reserve((detrended.size() + sampleStride - 1) / sampleStride);
+    for (int i = 0; i < detrended.size(); i += sampleStride)
+        periodicitySamples.append(detrended[i]);
 
-    // Autocorrelation for periodicity estimation
+    // Smooth the detrended signal for better peak detection.
+    QVector<double> smoothed = savitzkyGolaySmooth(periodicitySamples, 5);
+
+    // Autocorrelation for periodicity estimation (bounded to maxAcfSamples).
     QVector<double> acf = autocorrelation(smoothed);
 
     // 在ACF中寻找第一个显著峰值（跳过lag=0和lag=1），其对应lag即为估计周期
@@ -157,7 +166,7 @@ PeriodicityResult CurveAnalyzer::analyzePeriodicity(const QList<CurvePoint> &poi
 
     if (bestLag > 0) {
         result.isPeriodic = true;
-        result.estimatedPeriod = static_cast<double>(bestLag);
+        result.estimatedPeriod = static_cast<double>(bestLag * sampleStride);
         result.autocorrelationPeakValue = maxAcf;
     }
 
