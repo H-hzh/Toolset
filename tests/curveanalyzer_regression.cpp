@@ -35,6 +35,21 @@ int main(int argc, char **argv)
     const TrendResult shortTrend = CurveAnalyzer::analyzeTrend(shortSeries, 9);
     assert(std::abs(shortTrend.slope - 2.0) < 1e-6);
 
+    // Peak/valley prominence must be positive relative to the surrounding
+    // contour; both extrema types should be reported for this periodic trace.
+    QList<CurvePoint> oscillating;
+    const double samples[] = {0.0, 1.0, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0, 0.0};
+    for (int i = 0; i < 9; ++i)
+    {
+        CurvePoint p;
+        p.xValue = static_cast<double>(i);
+        p.yValue = samples[i];
+        oscillating.append(p);
+    }
+    const PeriodicityResult periodicity = CurveAnalyzer::analyzePeriodicity(oscillating, 0.05);
+    assert(!periodicity.peakIndices.isEmpty());
+    assert(!periodicity.valleyIndices.isEmpty());
+
     std::cout << "Curve analyzer regression tests passed.\n";
     return 0;
 }
