@@ -227,14 +227,14 @@ private slots:
         QVERIFY(writeFile(target, QByteArray("old")));
 
         QString message;
-        QCOMPARE(PathUtils::copyFileWithStrategy(source, target,
-                                                 ConflictStrategy::Skip, &message),
-                 PathUtils::CopyResult::Skipped);
+        QVERIFY(PathUtils::copyFileWithStrategy(source, target,
+                                                  ConflictStrategy::Skip, &message)
+                == PathUtils::CopyResult::Skipped);
         QCOMPARE(readFile(target), QByteArray("old"));
 
-        QCOMPARE(PathUtils::copyFileWithStrategy(source, target,
-                                                 ConflictStrategy::Rename, &message),
-                 PathUtils::CopyResult::Success);
+        QVERIFY(PathUtils::copyFileWithStrategy(source, target,
+                                                  ConflictStrategy::Rename, &message)
+                == PathUtils::CopyResult::Success);
         QCOMPARE(readFile(temporary.filePath(QStringLiteral("target (1).txt"))),
                  QByteArray("new"));
         QCOMPARE(readFile(target), QByteArray("old"));
