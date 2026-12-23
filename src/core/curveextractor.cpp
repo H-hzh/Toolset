@@ -1279,7 +1279,9 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
     int avgSat = 0;
     int avgVal = 0;
 
-    int step = 2; // 采样步长，加快速度
+    // Keep candidate pixels contiguous for the following 3x3 morphology.
+    // A stride of 2 turns thin curves into isolated dots that OPEN removes.
+    int step = 1;
     int xEnd = std::min(innerRegion.x + innerRegion.width, frame.cols);
     int yEnd = std::min(innerRegion.y + innerRegion.height, frame.rows);
 
