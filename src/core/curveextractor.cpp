@@ -1279,15 +1279,14 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
     int avgSat = 0;
     int avgVal = 0;
 
-    // Keep candidate pixels contiguous for the following 3x3 morphology.
-    // A stride of 2 turns thin curves into isolated dots that OPEN removes.
-    int step = 1;
+    // Coarse sampling is sufficient for the background classification pass.
+    const int backgroundStep = 2;
     int xEnd = std::min(innerRegion.x + innerRegion.width, frame.cols);
     int yEnd = std::min(innerRegion.y + innerRegion.height, frame.rows);
 
-    for (int y = innerRegion.y; y < yEnd; y += step)
+    for (int y = innerRegion.y; y < yEnd; y += backgroundStep)
     {
-        for (int x = innerRegion.x; x < xEnd; x += step)
+        for (int x = innerRegion.x; x < xEnd; x += backgroundStep)
         {
             cv::Vec3b pixel = hsv.at<cv::Vec3b>(y, x);
             int s = pixel[1];
@@ -1347,6 +1346,9 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
         bgMask = suppressBackground(frame, chartRegion);
     }
 
+    // Candidate pixels must be sampled densely; a stride of 2 creates
+    // isolated dots that the following 3x3 OPEN operation removes.
+    const int step = 1;
     cv::Mat candidateMask = cv::Mat::zeros(frame.size(), CV_8UC1);
     int sMin = 255, sMax = 0;
     int vMin = 255, vMax = 0;
