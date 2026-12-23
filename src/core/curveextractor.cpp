@@ -1127,15 +1127,33 @@ AutoDetectedParams CurveExtractor::autoDetectParams(const cv::Mat &frame, int to
             cleanMask.setTo(0, labels == i);
     }
 
-    // 从全部有效连通域重建色相直方图，避免短曲线/断裂曲线被最大域策略丢弃。
+    // Rebuild hue and robust S/V statistics from all retained components.
+    // Percentiles prevent a few anti-aliased/noisy pixels from widening thresholds.
     memset(hueHist, 0, sizeof(hueHist));
+    std::vector<int> cleanSValues;
+    std::vector<int> cleanVValues;
     for (int y = innerRegion.y; y < yEnd; y += step)
     {
         for (int x = innerRegion.x; x < xEnd; x += step)
         {
-            if (cleanMask.at<uchar>(y, x) > 0)
-                ++hueHist[hsv.at<cv::Vec3b>(y, x)[0]];
+            if (cleanMask.at<uchar>(y, x) == 0)
+                continue;
+            const cv::Vec3b pixel = hsv.at<cv::Vec3b>(y, x);
+            ++hueHist[pixel[0]];
+            cleanSValues.push_back(pixel[1]);
+            cleanVValues.push_back(pixel[2]);
         }
+    }
+    if (!cleanSValues.empty())
+    {
+        std::sort(cleanSValues.begin(), cleanSValues.end());
+        std::sort(cleanVValues.begin(), cleanVValues.end());
+        const int p5 = static_cast<int>(cleanSValues.size()) * 5 / 100;
+        const int p95 = std::min(static_cast<int>(cleanSValues.size()) - 1,
+                                 static_cast<int>(cleanSValues.size()) * 95 / 100);
+        sMin = cleanSValues[p5];
+        sMax = cleanSValues[p95];
+        vMin = cleanVValues[p5];
     }
 
     // 色相直方图聚类：找主峰并确定H范围
