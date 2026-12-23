@@ -472,32 +472,35 @@ QList<int> CurveAnalyzer::findLocalPeaks(const QVector<double> &values, double m
 
         if (!isPeak) continue;
 
-        // 计算prominence（突出度）：候选极值点与邻域最高/低值的差
-        double leftMax = values[i];
-        double rightMax = values[i];
+        // Prominence is measured from the nearer surrounding contour:
+        // peaks use the higher of the left/right minima; valleys use the lower
+        // of the left/right maxima. Using maxima for peaks (and minima for
+        // valleys) made prominence non-positive and suppressed nearly all results.
+        double leftBase = values[i];
+        double rightBase = values[i];
         int searchRange = qMax(3, values.size() / 8);
 
         for (int j = qMax(0, i - searchRange); j < i; ++j) {
             if (findPeaks) {
-                if (values[j] > leftMax) leftMax = values[j];
+                if (values[j] < leftBase) leftBase = values[j];
             } else {
-                if (values[j] < leftMax) leftMax = values[j];
+                if (values[j] > leftBase) leftBase = values[j];
             }
         }
         for (int j = i + 1; j < qMin(values.size(), i + searchRange + 1); ++j) {
             if (findPeaks) {
-                if (values[j] > rightMax) rightMax = values[j];
+                if (values[j] < rightBase) rightBase = values[j];
             } else {
-                if (values[j] < rightMax) rightMax = values[j];
+                if (values[j] > rightBase) rightBase = values[j];
             }
         }
 
         double prominence;
         if (findPeaks) {
-            double base = qMax(leftMax, rightMax);
+            const double base = qMax(leftBase, rightBase);
             prominence = values[i] - base;
         } else {
-            double base = qMin(leftMax, rightMax);
+            const double base = qMin(leftBase, rightBase);
             prominence = base - values[i];
         }
 
