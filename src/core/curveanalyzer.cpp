@@ -215,8 +215,8 @@ QVector<double> CurveAnalyzer::savitzkyGolaySmooth(const QVector<double> &values
     if (n < 3)
         return values;
 
-    // Preserve one-to-one sample alignment, even when the input is shorter
-    // than the requested smoothing window.
+    // Keep a centered odd window that fits the signal. The output always has
+    // exactly n samples, aligned with the original x coordinates.
     if (windowSize < 3)
         windowSize = 3;
     if (windowSize % 2 == 0)
@@ -226,28 +226,74 @@ QVector<double> CurveAnalyzer::savitzkyGolaySmooth(const QVector<double> &values
     if (windowSize < 3)
         return values;
 
-    int half = windowSize / 2;
+    const int half = windowSize / 2;
     QVector<double> result(n);
 
-    // Savitzky-Golay coefficients for polynomial order 2, window 5/7/9
-    // For simplicity, use a weighted average that approximates SG smoothing
-    for (int i = 0; i < n; ++i) {
-        double sum = 0;
-        double weightSum = 0;
+    // Fit a local quadratic by least squares and evaluate it at the current
+    // sample (t=0). This is a true second-order Savitzky-Golay operation and
+    // preserves linear trends instead of flattening them with positive weights.
+    for (int i = 0; i < n; ++i)
+    {
+        const int windowStart = qBound(0, i - half, n - windowSize);
+        double s1 = 0.0, s2 = 0.0, s3 = 0.0, s4 = 0.0;
+        double sy = 0.0, sty = 0.0, st2y = 0.0;
 
-        for (int j = -half; j <= half; ++j) {
-            int idx = i + j;
-            if (idx < 0) idx = 0;
-            if (idx >= n) idx = n - 1;
-
-            // 二次加权函数（近似SG滤波器的多项式系数）
-            double w = 1.0 - static_cast<double>(j * j) / (half * half + 1);
-            w = w * w; // Square for sharper weighting
-            sum += values[idx] * w;
-            weightSum += w;
+        for (int j = 0; j < windowSize; ++j)
+        {
+            const double t = static_cast<double>(windowStart + j - i);
+            const double t2 = t * t;
+            const double y = values[windowStart + j];
+            s1 += t;
+            s2 += t2;
+            s3 += t2 * t;
+            s4 += t2 * t2;
+            sy += y;
+            sty += t * y;
+            st2y += t2 * y;
         }
 
-        result[i] = sum / weightSum;
+        // Solve the 3x3 normal equations for a + b*t + c*t^2.
+        double a[3][4] = {
+            {static_cast<double>(windowSize), s1, s2, sy},
+            {s1, s2, s3, sty},
+            {s2, s3, s4, st2y}
+        };
+
+        bool solvable = true;
+        for (int col = 0; col < 3; ++col)
+        {
+            int pivot = col;
+            for (int row = col + 1; row < 3; ++row)
+            {
+                if (std::abs(a[row][col]) > std::abs(a[pivot][col]))
+                    pivot = row;
+            }
+            if (std::abs(a[pivot][col]) < 1e-12)
+            {
+                solvable = false;
+                break;
+            }
+            if (pivot != col)
+            {
+                for (int k = col; k < 4; ++k)
+                    std::swap(a[pivot][k], a[col][k]);
+            }
+
+            const double divisor = a[col][col];
+            for (int k = col; k < 4; ++k)
+                a[col][k] /= divisor;
+
+            for (int row = 0; row < 3; ++row)
+            {
+                if (row == col)
+                    continue;
+                const double factor = a[row][col];
+                for (int k = col; k < 4; ++k)
+                    a[row][k] -= factor * a[col][k];
+            }
+        }
+
+        result[i] = solvable ? a[0][3] : values[i];
     }
 
     return result;
