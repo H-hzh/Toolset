@@ -122,6 +122,33 @@ private slots:
         QVERIFY(!error.isEmpty());
     }
 
+#ifdef Q_OS_UNIX
+    void destinationPathResolvesSymlinkedAncestor()
+    {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+
+        const QString realRoot = temporary.filePath(QStringLiteral("real"));
+        const QString source = QDir(realRoot).filePath(QStringLiteral("source"));
+        const QString aliasRoot = temporary.filePath(QStringLiteral("alias"));
+        QVERIFY(QDir().mkpath(source));
+        if (!QFile::link(realRoot, aliasRoot)) {
+            QSKIP("The test environment does not permit creating directory symlinks.");
+        }
+
+        const QString aliasedDestination =
+                QDir(aliasRoot).filePath(QStringLiteral("source/new-output"));
+        QVERIFY(PathUtils::isSameOrChildPath(source, aliasedDestination));
+
+        CopyPlan plan;
+        QString error;
+        QVERIFY(!CopyService::buildPlan(QStringList() << source,
+                                        QStringList() << aliasedDestination,
+                                        &plan, &error));
+        QVERIFY(!error.isEmpty());
+    }
+#endif
+
     void partialDirectoryFailureDoesNotStopSiblings()
     {
         QTemporaryDir temporary;
