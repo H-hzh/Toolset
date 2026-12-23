@@ -2171,6 +2171,7 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
 
     // 首先计算背景的平均HSV值（从边缘采样）
     double bgAvgH = 0, bgAvgS = 0, bgAvgV = 0;
+    double bgHueSin = 0, bgHueCos = 0;
     long bgCount = 0;
     int sampleStrip = 5; // 边缘采样宽度
     {
@@ -2183,7 +2184,11 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
             for (int y = r.y; y < r.y + r.height; y += 2) {
                 for (int x = r.x; x < r.x + r.width; x += 2) {
                     cv::Vec3b px = hsv.at<cv::Vec3b>(y, x);
-                    bgAvgH += px[0]; bgAvgS += px[1]; bgAvgV += px[2];
+                    const double hueAngle = static_cast<double>(px[0]) * 2.0 * CV_PI / 180.0;
+                    bgHueSin += std::sin(hueAngle);
+                    bgHueCos += std::cos(hueAngle);
+                    bgAvgS += px[1];
+                    bgAvgV += px[2];
                     bgCount++;
                 }
             }
@@ -2192,8 +2197,20 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
         sampleRect(bottomEdge);
     }
 
-    if (bgCount > 0) {
-        bgAvgH /= bgCount; bgAvgS /= bgCount; bgAvgV /= bgCount;
+    if (bgCount <= 0)
+    {
+        // Without a valid background sample, thresholds are undefined. Returning
+        // no automatic detections is safer than classifying most of the frame.
+        return results;
+    }
+
+    {
+        const double meanAngle = std::atan2(bgHueSin, bgHueCos);
+        bgAvgH = meanAngle * 180.0 / (2.0 * CV_PI);
+        if (bgAvgH < 0.0)
+            bgAvgH += 180.0;
+        bgAvgS /= bgCount;
+        bgAvgV /= bgCount;
     }
 
     // 调试输出
