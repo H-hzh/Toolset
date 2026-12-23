@@ -56,7 +56,7 @@ QList<CurvePoint> AIExtractor::extractFromFrame(const QImage &frameImage,
     }
 
     QString base64 = imageToBase64(frameImage);
-    QString prompt = buildPrompt();
+    QString prompt = buildPrompt(config);
     QJsonObject payload = buildRequestPayload(base64, prompt, config.aiModelName);
 
     QNetworkRequest request(QUrl(config.aiApiEndpoint));
@@ -332,7 +332,7 @@ QList<CurvePoint> AIExtractor::sendVideoToApi(const QString &videoPath,
     emit logMessage(QStringLiteral("[AI] 视频编码完成，大小: %1 MB")
                         .arg(base64.size() / 1024.0 / 1024.0, 0, 'f', 2));
 
-    QString prompt = buildPrompt();
+    QString prompt = buildPrompt(config);
     QString mimeType = detectMimeType(videoPath);
     QJsonObject payload = buildVideoRequestPayload(base64, prompt, config, mimeType);
 
@@ -448,11 +448,19 @@ void AIExtractor::cancel()
  *
  * @return 格式化的提示词字符串
  */
-QString AIExtractor::buildPrompt() const
+QString AIExtractor::buildPrompt(const AnalysisConfig &config) const
 {
     return QStringLiteral(
-        "提取图中曲线的所有数据点，返回JSON数组，每个元素有x和y字段。"
-        "只返回JSON，示例:[{\"x\":1,\"y\":2}]");
+        "请从图表中提取主要数据曲线的采样点。不要把坐标轴、网格线、刻度文字、图例或标题当作数据曲线。"
+        "先识别绘图区，再按曲线实际走向采样；输出必须是图表的数据坐标，不是像素坐标。"
+        "用户指定的坐标范围为 X=[%1, %2]，Y=[%3, %4]，请严格按此范围映射像素位置。"
+        "沿X轴从小到大排序，尽量均匀采样，最多返回2000个点；无法可靠判断的点不要猜测或填0。"
+        "只返回JSON数组，每个元素必须包含数值型x和y字段，不要输出解释或Markdown。"
+        "格式示例:[{\\"x\\":1,\\"y\\":2}]")
+        .arg(config.xMin, 0, 'g', 12)
+        .arg(config.xMax, 0, 'g', 12)
+        .arg(config.yMin, 0, 'g', 12)
+        .arg(config.yMax, 0, 'g', 12);
 }
 
 /**
