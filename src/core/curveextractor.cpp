@@ -708,7 +708,10 @@ QList<QPointF> CurveExtractor::traceCurveSubpixel(const cv::Mat &mask, const cv:
                 if (runCount == 0)
                     runStart = y;
                 else if (y - runLast > 2)
-                    finishRun(), runStart = y;
+                {
+                    finishRun();
+                    runStart = y;
+                }
 
                 runLast = y;
                 runSum += y;
