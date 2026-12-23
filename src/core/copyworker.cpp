@@ -1,6 +1,7 @@
 #include "copyworker.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QMutexLocker>
 
 #include "../common/pathutils.h"
@@ -130,16 +131,27 @@ PathUtils::CopyResult CopyWorker::copyDirectoryToTarget(const QString &sourceDir
         return PathUtils::CopyResult::Cancelled;
     }
 
+    const QFileInfo sourceInfo(sourceDirectoryPath);
     const QDir sourceDirectory(sourceDirectoryPath);
-    if (!sourceDirectory.exists()) {
+    if (!sourceInfo.exists() || !sourceInfo.isDir() || sourceInfo.isSymLink()) {
         if (detailMessage != nullptr) {
-            *detailMessage = QStringLiteral("源目录不存在：%1").arg(PathUtils::displayPath(sourceDirectoryPath));
+            *detailMessage = QStringLiteral("源目录不存在、不是目录或为符号链接：%1")
+                    .arg(PathUtils::displayPath(sourceDirectoryPath));
+        }
+        return PathUtils::CopyResult::Failed;
+    }
+
+    if (PathUtils::isSameOrChildPath(sourceDirectoryPath, targetDirectoryPath)) {
+        if (detailMessage != nullptr) {
+            *detailMessage = QStringLiteral("拒绝将目录复制到自身或其子目录：%1 -> %2")
+                    .arg(PathUtils::displayPath(sourceDirectoryPath),
+                         PathUtils::displayPath(targetDirectoryPath));
         }
         return PathUtils::CopyResult::Failed;
     }
 
     const QFileInfo targetInfo(targetDirectoryPath);
-    if (targetInfo.exists() && targetInfo.isFile()) {
+    if (targetInfo.exists() && !targetInfo.isDir()) {
         if (detailMessage != nullptr) {
             *detailMessage = QStringLiteral("目标路径被文件占用：%1").arg(PathUtils::displayPath(targetDirectoryPath));
         }
@@ -171,8 +183,9 @@ PathUtils::CopyResult CopyWorker::copyDirectoryToTarget(const QString &sourceDir
         QDir::NoDotAndDotDot | QDir::AllEntries,
         QDir::DirsFirst | QDir::Name);
 
-    QString lastMessage = QStringLiteral("完成：%1").arg(PathUtils::displayPath(targetDirectoryPath));
-    PathUtils::CopyResult aggregateResult = PathUtils::CopyResult::Success;
+    QStringList failures;
+    QStringList notes;
+    bool skipped = false;
 
     for (const QFileInfo &entry : entries) {
         if (!waitIfPausedOrCancelled()) {
@@ -182,33 +195,49 @@ PathUtils::CopyResult CopyWorker::copyDirectoryToTarget(const QString &sourceDir
             return PathUtils::CopyResult::Cancelled;
         }
 
-        QString nestedMessage;
+        if (entry.isSymLink()) {
+            skipped = true;
+            notes.append(QStringLiteral("已跳过符号链接：%1").arg(PathUtils::displayPath(entry.absoluteFilePath())));
+            continue;
+        }
+
+        QString itemMessage;
         const QString targetPath = QDir(targetDirectoryPath).filePath(entry.fileName());
         const PathUtils::CopyResult result = entry.isDir()
-                ? copyDirectoryToTarget(entry.absoluteFilePath(), targetPath, &nestedMessage)
-                : copyFileToTarget(entry.absoluteFilePath(), targetPath, &nestedMessage);
+                ? copyDirectoryToTarget(entry.absoluteFilePath(), targetPath, &itemMessage)
+                : copyFileToTarget(entry.absoluteFilePath(), targetPath, &itemMessage);
 
-        if (result == PathUtils::CopyResult::Cancelled || result == PathUtils::CopyResult::Failed) {
+        if (result == PathUtils::CopyResult::Cancelled) {
             if (detailMessage != nullptr) {
-                *detailMessage = nestedMessage;
+                *detailMessage = itemMessage;
             }
-            return result;
+            return PathUtils::CopyResult::Cancelled;
         }
-
-        if (result == PathUtils::CopyResult::Skipped) {
-            aggregateResult = PathUtils::CopyResult::Skipped;
+        if (result == PathUtils::CopyResult::Failed) {
+            failures.append(itemMessage);
+        } else if (result == PathUtils::CopyResult::Skipped) {
+            skipped = true;
         }
-
-        if (!nestedMessage.isEmpty()) {
-            lastMessage = nestedMessage;
+        if (!itemMessage.isEmpty()) {
+            notes.append(itemMessage);
         }
     }
 
     if (detailMessage != nullptr) {
-        *detailMessage = lastMessage;
+        if (!failures.isEmpty()) {
+            *detailMessage = QStringLiteral("目录复制部分失败（%1 项）：\n%2")
+                    .arg(failures.size()).arg(failures.join(QLatin1Char('\n')));
+        } else if (!notes.isEmpty()) {
+            *detailMessage = notes.join(QLatin1Char('\n'));
+        } else {
+            *detailMessage = QStringLiteral("完成：%1").arg(PathUtils::displayPath(targetDirectoryPath));
+        }
     }
 
-    return aggregateResult;
+    if (!failures.isEmpty()) {
+        return PathUtils::CopyResult::Failed;
+    }
+    return skipped ? PathUtils::CopyResult::Skipped : PathUtils::CopyResult::Success;
 }
 
 PathUtils::CopyResult CopyWorker::copyFileToTarget(const QString &sourceFilePath,
