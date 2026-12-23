@@ -14,6 +14,7 @@
 #include <QThread>
 #include <QTimer>
 
+#include <algorithm>
 #include <cmath>
 
 #ifdef USE_OPENCV
@@ -636,16 +637,35 @@ QList<CurvePoint> AIExtractor::parseAiResponse(const QString &response) const
     }
 
     QJsonArray array = doc.array();
+    const int maxPointCount = 20000;
     for (const QJsonValue &val : array) {
-        if (!val.isObject()) continue;
-        QJsonObject obj = val.toObject();
+        if (points.size() >= maxPointCount)
+            break;
+        if (!val.isObject())
+            continue;
+
+        const QJsonObject obj = val.toObject();
+        const QJsonValue xValue = obj.value(QStringLiteral("x"));
+        const QJsonValue yValue = obj.value(QStringLiteral("y"));
+        // Missing or non-numeric fields must not silently become (0, 0).
+        if (!xValue.isDouble() || !yValue.isDouble())
+            continue;
+
+        const double x = xValue.toDouble();
+        const double y = yValue.toDouble();
+        if (!std::isfinite(x) || !std::isfinite(y))
+            continue;
 
         CurvePoint pt;
-        pt.xValue = obj.value(QStringLiteral("x")).toDouble();
-        pt.yValue = obj.value(QStringLiteral("y")).toDouble();
+        pt.xValue = x;
+        pt.yValue = y;
         points.append(pt);
     }
 
+    std::sort(points.begin(), points.end(),
+              [](const CurvePoint &a, const CurvePoint &b) {
+                  return a.xValue < b.xValue;
+              });
     return points;
 }
 
