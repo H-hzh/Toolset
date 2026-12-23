@@ -4,6 +4,9 @@
 
 #include <QCoreApplication>
 #include <opencv2/imgproc.hpp>
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cmath>
 #include <iostream>
