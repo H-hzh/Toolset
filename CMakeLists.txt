@@ -3,6 +3,8 @@ project(Toolset LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+include(CTest)
 set(CMAKE_AUTOMOC ON)
 
 # Output directory
@@ -78,6 +80,21 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE ${QT_LIBS})
+
+if(BUILD_TESTING)
+    add_executable(CurveAnalyzerRegressionTests
+        tests/curveanalyzer_regression.cpp
+        src/core/curveanalyzer.cpp
+        src/core/curveanalyzer.h
+        src/core/curvemodel.h
+    )
+    target_include_directories(CurveAnalyzerRegressionTests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+    )
+    target_link_libraries(CurveAnalyzerRegressionTests PRIVATE ${QT_LIBS})
+    add_test(NAME CurveAnalyzerRegressionTests COMMAND CurveAnalyzerRegressionTests)
+endif()
 
 # --- OpenCV linking ---
 if(USE_OPENCV)
