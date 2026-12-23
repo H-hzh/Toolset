@@ -10,12 +10,11 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
 
     QList<CurvePoint> points;
-    const double xValues[] = {0.0, 1.0, 2.0, 10.0, 11.0, 12.0, 20.0, 21.0, 22.0, 30.0};
-    for (double x : xValues)
+    for (int i = 0; i < 20; ++i)
     {
         CurvePoint p;
-        p.xValue = x;
-        p.yValue = 3.0 * x + 2.0;
+        p.xValue = static_cast<double>(i);
+        p.yValue = 3.0 * p.xValue + 2.0;
         points.append(p);
     }
 
