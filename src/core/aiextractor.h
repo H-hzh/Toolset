@@ -79,7 +79,7 @@ private:
      * @brief 构建发送给 AI 的提示词
      * @return 格式化的提示词字符串
      */
-    QString buildPrompt() const;
+    QString buildPrompt(const AnalysisConfig &config) const;
 
     /**
      * @brief 将 QImage 图像转换为 Base64 编码字符串
