@@ -544,8 +544,8 @@ cv::Mat CurveExtractor::suppressBackground(const cv::Mat &frame, const cv::Rect 
         bgHue = peakBin;
     }
 
-    // 计算背景色的均值HSV（用于距离计算）
-    double sumH = 0, sumS = 0, sumV = 0;
+    // 计算背景色的均值HSV（色相必须按圆周变量求均值）
+    double sumHSin = 0, sumHCos = 0, sumS = 0, sumV = 0;
     int bgCount = 0;
     for (const cv::Rect &r : rects)
     {
@@ -563,7 +563,9 @@ cv::Mat CurveExtractor::suppressBackground(const cv::Mat &frame, const cv::Rect 
                     if (dist > 20)
                         continue;
                 }
-                sumH += px[0];
+                const double hueAngle = static_cast<double>(px[0]) * 2.0 * CV_PI / 180.0;
+                sumHSin += std::sin(hueAngle);
+                sumHCos += std::cos(hueAngle);
                 sumS += px[1];
                 sumV += px[2];
                 bgCount++;
@@ -577,7 +579,9 @@ cv::Mat CurveExtractor::suppressBackground(const cv::Mat &frame, const cv::Rect 
         return cv::Mat(frame.size(), CV_8UC1, cv::Scalar(255));
     }
 
-    double meanH = sumH / bgCount;
+    double meanH = std::atan2(sumHSin, sumHCos) * 180.0 / (2.0 * CV_PI);
+    if (meanH < 0.0)
+        meanH += 180.0;
     double meanS = sumS / bgCount;
     double meanV = sumV / bgCount;
 
