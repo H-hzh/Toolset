@@ -37,12 +37,12 @@ int main(int argc, char **argv)
     cv::line(redHsv, cv::Point(145, 90), cv::Point(280, 90), cv::Scalar(0, 230, 220), 5);
     cv::Mat redBgr;
     cv::cvtColor(redHsv, redBgr, cv::COLOR_HSV2BGR);
-    const AutoDetectedParams singleRed = CurveExtractor::autoDetectParams(redBgr, 400, false);
+    const AutoDetectedParams singleRed = CurveExtractor::autoDetectParams(redBgr, 400, true);
     assert(singleRed.valid);
     assert(singleRed.hueMin > singleRed.hueMax);
 
     const QList<AutoDetectedParams> detected =
-        CurveExtractor::autoDetectMultiParams(frame, 400, false);
+        CurveExtractor::autoDetectMultiParams(frame, 400, true);
 
     // The red trace crosses the hue seam but must remain one curve; nearby
     // orange and blue traces must remain distinct.
