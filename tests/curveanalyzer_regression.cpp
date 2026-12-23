@@ -1,9 +1,9 @@
-#include "curveanalyzer.h"
-
-#include <QCoreApplication>
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include "curveanalyzer.h"
+
+#include <QCoreApplication>
 #include <cassert>
 #include <cmath>
 #include <iostream>
