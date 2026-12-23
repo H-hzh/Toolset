@@ -102,6 +102,23 @@ PathUtils::CopyResult CopyWorker::copySourceToTarget(const SourceEntry &source,
         return PathUtils::CopyResult::Cancelled;
     }
 
+    const QFileInfo sourceInfo(source.path);
+    const QString targetPath = QDir(targetDirectory).filePath(sourceInfo.fileName());
+
+    // Validate containment before creating the destination directory: creating
+    // a destination below the source would otherwise mutate the source tree
+    // before the recursive-copy guard gets a chance to reject it.
+    if (source.isDirectory
+            && (PathUtils::isSameOrChildPath(source.path, targetDirectory)
+                || PathUtils::isSameOrChildPath(source.path, targetPath))) {
+        if (detailMessage != nullptr) {
+            *detailMessage = QStringLiteral("拒绝将目录复制到自身或其子目录：%1 -> %2")
+                    .arg(PathUtils::displayPath(source.path),
+                         PathUtils::displayPath(targetPath));
+        }
+        return PathUtils::CopyResult::Failed;
+    }
+
     QString ensureError;
     if (!PathUtils::ensureDirectory(targetDirectory, &ensureError)) {
         if (detailMessage != nullptr) {
@@ -110,16 +127,12 @@ PathUtils::CopyResult CopyWorker::copySourceToTarget(const SourceEntry &source,
         return PathUtils::CopyResult::Failed;
     }
 
-    const QFileInfo sourceInfo(source.path);
-    const QString targetPath = QDir(targetDirectory).filePath(sourceInfo.fileName());
-
     if (source.isDirectory) {
         return copyDirectoryToTarget(source.path, targetPath, detailMessage);
     }
 
     return copyFileToTarget(source.path, targetPath, detailMessage);
 }
-
 PathUtils::CopyResult CopyWorker::copyDirectoryToTarget(const QString &sourceDirectoryPath,
                                                         QString targetDirectoryPath,
                                                         QString *detailMessage)
