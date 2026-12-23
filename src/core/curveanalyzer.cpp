@@ -72,12 +72,10 @@ TrendResult CurveAnalyzer::analyzeTrend(const QList<CurvePoint> &points, int smo
     // Use Savitzky-Golay smoothing for better accuracy
     QVector<double> smoothed = savitzkyGolaySmooth(yValues, qMax(5, smoothingWindow | 1));
 
-    // Compute smoothed x values (centered)
+    // The smoother preserves input length and is centered on each sample.
     QVector<double> smoothX(smoothed.size());
-    int halfWindow = (qMax(5, smoothingWindow | 1) - 1) / 2;
     for (int i = 0; i < smoothed.size(); ++i) {
-        int origIdx = qMin(i + halfWindow, xValues.size() - 1);
-        smoothX[i] = xValues[origIdx];
+        smoothX[i] = xValues[i];
     }
 
     // Linear regression on smoothed data
@@ -97,8 +95,10 @@ TrendResult CurveAnalyzer::analyzeTrend(const QList<CurvePoint> &points, int smo
 
     // Turning point detection using first derivative sign change
     // with prominence filtering
+    const auto bounds = std::minmax_element(smoothed.begin(), smoothed.end());
+    const double signalAmplitude = *bounds.second - *bounds.first;
     result.turningPointIndices = findTurningPoints(smoothed, xValues,
-                                                    qAbs(smoothed.last() - smoothed.first()) * 0.03);
+                                                    signalAmplitude * 0.03);
 
     return result;
 }
@@ -211,14 +211,20 @@ QVector<double> CurveAnalyzer::movingAverage(const QVector<double> &values, int 
  */
 QVector<double> CurveAnalyzer::savitzkyGolaySmooth(const QVector<double> &values, int windowSize)
 {
-    // 确保窗口大小为奇数
-    if (windowSize % 2 == 0) windowSize++;
-    if (windowSize < 5) windowSize = 5;
+    const int n = values.size();
+    if (n < 3)
+        return values;
 
-    int n = values.size();
-    if (n < windowSize) {
-        return movingAverage(values, qMax(3, n / 2 * 2 + 1));
-    }
+    // Preserve one-to-one sample alignment, even when the input is shorter
+    // than the requested smoothing window.
+    if (windowSize < 3)
+        windowSize = 3;
+    if (windowSize % 2 == 0)
+        --windowSize;
+    if (windowSize > n)
+        windowSize = (n % 2 == 0) ? n - 1 : n;
+    if (windowSize < 3)
+        return values;
 
     int half = windowSize / 2;
     QVector<double> result(n);
@@ -387,8 +393,8 @@ QList<int> CurveAnalyzer::findTurningPoints(const QVector<double> &smoothed,
             }
 
             if (localMax - localMin >= minAmplitude) {
-                // Map back to original xValues index
-                int origIdx = qMin(turningIdx + 2, xValues.size() - 1);
+                // Smoothing preserves the original sample count and alignment.
+                int origIdx = qMin(turningIdx, xValues.size() - 1);
                 if (turningPoints.isEmpty() || turningPoints.last() != origIdx) {
                     turningPoints.append(origIdx);
                 }
