@@ -48,7 +48,7 @@ private slots:
         const PathUtils::CopyResult result = PathUtils::copyFileWithStrategy(
                     source, target, ConflictStrategy::Overwrite, &message);
 
-        QCOMPARE(result, PathUtils::CopyResult::Success);
+        QVERIFY(result == PathUtils::CopyResult::Success);
         QCOMPARE(readFile(target), QByteArray(180000, 'N'));
     }
 
@@ -68,7 +68,7 @@ private slots:
                     source, target, ConflictStrategy::Overwrite, &message,
                     [&checks]() { return ++checks < 3; });
 
-        QCOMPARE(result, PathUtils::CopyResult::Cancelled);
+        QVERIFY(result == PathUtils::CopyResult::Cancelled);
         QCOMPARE(readFile(target), QByteArray("must survive"));
     }
 
@@ -84,7 +84,7 @@ private slots:
         const PathUtils::CopyResult result = PathUtils::copyFileWithStrategy(
                     source, source, ConflictStrategy::Overwrite, &message);
 
-        QCOMPARE(result, PathUtils::CopyResult::Failed);
+        QVERIFY(result == PathUtils::CopyResult::Failed);
         QCOMPARE(readFile(source), QByteArray("keep"));
     }
 
@@ -221,7 +221,7 @@ private slots:
         const PathUtils::CopyResult result = PathUtils::copyDirectoryRecursively(
                     source, target, ConflictStrategy::Overwrite, &message);
 
-        QCOMPARE(result, PathUtils::CopyResult::Skipped);
+        QVERIFY(result == PathUtils::CopyResult::Skipped);
         QVERIFY(!QFileInfo::exists(QDir(target).filePath(QStringLiteral("loop"))));
     }
 #endif
