@@ -1056,8 +1056,9 @@ AutoDetectedParams CurveExtractor::autoDetectParams(const cv::Mat &frame, int to
     }
 
     // 内缩5%边距，排除坐标轴标签、刻度线和图例
-    int marginX = chartRegion.width / 20;
-    int marginY = chartRegion.height / 20;
+    // A 5% inset can clip valid traces close to the top or side axes.
+    int marginX = std::max(2, chartRegion.width / 100);
+    int marginY = std::max(2, chartRegion.height / 100);
     cv::Rect innerRegion(
         std::max(0, chartRegion.x + marginX),
         std::max(0, chartRegion.y + marginY),
@@ -1309,8 +1310,9 @@ QList<AutoDetectedParams> CurveExtractor::autoDetectMultiParams(const cv::Mat &f
         chartRegion = cv::Rect(0, 0, frame.cols, frame.rows);
     }
 
-    int marginX = chartRegion.width / 20;
-    int marginY = chartRegion.height / 20;
+    // A 5% inset can clip valid traces close to the top or side axes.
+    int marginX = std::max(2, chartRegion.width / 100);
+    int marginY = std::max(2, chartRegion.height / 100);
     cv::Rect innerRegion(
         std::max(0, chartRegion.x + marginX),
         std::max(0, chartRegion.y + marginY),
