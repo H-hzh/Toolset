@@ -32,6 +32,30 @@ int main(int argc, char **argv)
 
     const cv::Mat frame = makeHueBoundaryAndBlueCurves();
 
+    // Screenshot-like cyan chart: dashed grid, black axes and two dark traces.
+    cv::Mat cyanChart(254, 884, CV_8UC3, cv::Scalar(0, 220, 235));
+    for (int y = 23; y < 240; y += 22)
+        for (int x = 68; x < 862; x += 12)
+            cv::line(cyanChart, cv::Point(x, y), cv::Point(std::min(x + 6, 861), y),
+                     cv::Scalar(90, 150, 155), 1);
+    for (int x = 106; x < 862; x += 74)
+        for (int y = 24; y < 240; y += 12)
+            cv::line(cyanChart, cv::Point(x, y), cv::Point(x, std::min(y + 6, 239)),
+                     cv::Scalar(90, 150, 155), 1);
+    cv::line(cyanChart, cv::Point(66, 23), cv::Point(66, 241), cv::Scalar(15, 15, 15), 2);
+    cv::line(cyanChart, cv::Point(66, 241), cv::Point(862, 241), cv::Scalar(15, 15, 15), 2);
+    cv::line(cyanChart, cv::Point(220, 143), cv::Point(220, 31), cv::Scalar(90, 45, 20), 2);
+    cv::line(cyanChart, cv::Point(220, 31), cv::Point(650, 31), cv::Scalar(90, 45, 20), 2);
+    cv::line(cyanChart, cv::Point(650, 31), cv::Point(655, 143), cv::Scalar(90, 45, 20), 2);
+    cv::line(cyanChart, cv::Point(220, 143), cv::Point(655, 143), cv::Scalar(105, 115, 110), 2);
+
+    cv::Rect detectedChart;
+    assert(CurveExtractor::detectChartRegion(cyanChart, detectedChart));
+    assert(detectedChart.x >= 60 && detectedChart.x <= 75);
+    assert(detectedChart.y >= 15 && detectedChart.y <= 28);
+    assert(detectedChart.y + detectedChart.height >= 230);
+    assert(detectedChart.y + detectedChart.height <= 240);
+
     cv::Mat redHsv(180, 300, CV_8UC3, cv::Scalar(0, 0, 255));
     cv::line(redHsv, cv::Point(20, 90), cv::Point(145, 90), cv::Scalar(179, 230, 220), 5);
     cv::line(redHsv, cv::Point(145, 90), cv::Point(280, 90), cv::Scalar(0, 230, 220), 5);
