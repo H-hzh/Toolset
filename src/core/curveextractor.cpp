@@ -157,6 +157,30 @@ bool CurveExtractor::detectChartRegion(const cv::Mat &frame, cv::Rect &chartRegi
     cv::morphologyEx(binary, hLines, cv::MORPH_OPEN, hKernel);
     cv::morphologyEx(binary, vLines, cv::MORPH_OPEN, vKernel);
 
+    // The top plot boundary is often a dashed grid line rather than a solid
+    // frame. Find the first row with enough dark pixels across the plot width;
+    // ignore the Y-axis itself and tick labels to the left.
+    auto findTopPlotBoundary = [&](int left, int bottom) -> int
+    {
+        const int x0 = std::max(0, left + 8);
+        const int x1 = std::max(x0, frame.cols - 8);
+        const int span = x1 - x0;
+        if (span < 60)
+            return -1;
+        const int minRowPixels = std::max(8, span / 12);
+        const int searchEnd = std::max(2, bottom - 20);
+        for (int y = 2; y < searchEnd; ++y)
+        {
+            int darkPixels = 0;
+            const uchar *row = binary.ptr<uchar>(y);
+            for (int x = x0; x < x1; ++x)
+                darkPixels += row[x] > 0;
+            if (darkPixels >= minRowPixels)
+                return y;
+        }
+        return -1;
+    };
+
     // 从图像下半部分向下扫描，找最底部的水平线（即X轴）
     // 使用连通域分析：找每行中最长的连续线段，避免虚线网格被误判为X轴
     int bestHorizontalY = -1;
@@ -222,9 +246,10 @@ bool CurveExtractor::detectChartRegion(const cv::Mat &frame, cv::Rect &chartRegi
     {
         const int margin = 5;
         const int left = std::max(0, bestVerticalX + margin);
-        const int top = 0;
         const int right = std::min(frame.cols, frame.cols - margin);
         const int bottom = std::min(frame.rows, bestHorizontalY - margin);
+        const int detectedTop = findTopPlotBoundary(left, bottom);
+        const int top = detectedTop >= 0 ? std::max(0, detectedTop - 1) : 0;
         if (right - left > 50 && bottom - top > 50)
         {
             chartRegion = cv::Rect(left, top, right - left, bottom - top);
@@ -262,8 +287,12 @@ bool CurveExtractor::detectChartRegion(const cv::Mat &frame, cv::Rect &chartRegi
 
     if (fallbackHY > 0 && fallbackVX > 0)
     {
-        chartRegion = cv::Rect(fallbackVX + 5, 5,
-                               frame.cols - fallbackVX - 10, fallbackHY - 10);
+        const int left = fallbackVX + 5;
+        const int bottom = fallbackHY - 5;
+        const int detectedTop = findTopPlotBoundary(left, bottom);
+        const int top = detectedTop >= 0 ? std::max(0, detectedTop - 1) : 5;
+        chartRegion = cv::Rect(left, top,
+                               frame.cols - left - 5, bottom - top);
         return chartRegion.width > 50 && chartRegion.height > 50;
     }
 
