@@ -2393,9 +2393,11 @@ QList<AutoDetectedParams> CurveExtractor::detectCurvesOnColoredBackground(
         }
     }
 
-    // 形态学处理
-    // 【修复】增大闭运算核以桥接蓝线碎片之间的间隙
-    // 蓝线在彩色背景检测中容易碎裂成多段，需要较大的核来连接邻近片段
+    // Remove isolated short grid dashes before the large closing operation.
+    // Closing first would join dashed horizontal grid lines into false curves.
+    removeSmallComponents(curveMask, 30);
+
+    // Bridge small gaps in genuine traces after short grid fragments are gone.
     cv::Mat closeK = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(15, 11));
     cv::Mat openK = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(3, 3));
     cv::morphologyEx(curveMask, curveMask, cv::MORPH_CLOSE, closeK);
